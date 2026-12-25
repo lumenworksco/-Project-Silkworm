@@ -22,7 +22,7 @@ size_categories:
 
 # Project Silkworm
 
-A continuously growing DPO (Direct Preference Optimization) preference dataset spanning 22 domains. Generated automatically using the HuggingFace Serverless Inference API and uploaded incrementally — the dataset grows larger every day.
+A continuously growing DPO (Direct Preference Optimization) preference dataset spanning 27 domains. Generated automatically using the HuggingFace Serverless Inference API and uploaded incrementally — the dataset grows larger every day.
 
 ## Dataset Description
 
@@ -41,7 +41,7 @@ This natural quality contrast makes the dataset well-suited for DPO fine-tuning 
 | `prompt` | string | The instruction or question posed to the model |
 | `chosen` | string | The preferred, high-quality response |
 | `rejected` | string | The dispreferred, low-quality response |
-| `category` | string | One of the 22 domains below |
+| `category` | string | One of the domains below |
 | `rejected_type` | string | How the rejected response is bad: `vague` or `terse` |
 | `topic` | string | The subject area (e.g. "quantum entanglement", "Stoicism") |
 | `model` | string | The model that wrote both responses |
@@ -49,15 +49,17 @@ This natural quality contrast makes the dataset well-suited for DPO fine-tuning 
 
 ## Domains
 
-Prompts are sampled across 22 categories, least-used topics first:
+Prompts are sampled across 27 categories, least-used topics first:
 
 - Science, Technology, Mathematics, History, Philosophy
 - Economics, Psychology, Health, Culture, Practical
 - Environment, Politics, Law, Linguistics, Literature
 - Astronomy, Data Science
-- Coding, Maths Problems, Writing, Advice, Planning
+- Coding, Databases, Debugging, Maths Problems
+- Writing, Rewriting, Creative Writing
+- Advice, Planning, Decisions
 
-The first 17 domains ask for explanations. Coding, maths problems, writing, advice and planning ask the model to do something.
+The first 17 domains ask for explanations. The others ask the model to do something. Results of the maths problems are computed in code, and pairs whose `chosen` answer does not contain the right one are discarded.
 
 ## Model Comparison
 

@@ -70,8 +70,13 @@ def test_sampling_prefers_least_used_topics(monkeypatch):
 def test_task_prompts_are_unique_and_filled_in():
     prompts = [p for ts in tasks.TASKS.values() for ps in ts.values() for p in ps]
     assert len(prompts) == len(set(prompts))
-    assert not [p for p in prompts if "{" in p]
+    assert not [p for p in prompts if "{x}" in p]
     assert set(prompts) <= topics.all_prompts()
+
+
+def test_buggy_snippets_are_valid_python():
+    for snippet in tasks._BUGS.values():
+        compile(snippet, "snippet", "exec")
 
 
 def test_maths_prompts_do_not_contain_their_answer():

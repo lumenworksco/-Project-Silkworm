@@ -51,8 +51,8 @@ VAGUE_SYSTEM = (
     "the question. Avoid false claims. Never admit that you know little. "
     # Expert answers are always formatted, so plain prose would give these away.
     "Structure the answer with Markdown headings, bold text and bulleted or numbered lists, "
-    "but start with a sentence about the topic itself, not a title and not a stock phrase "
-    "such as 'It is important'. Use plain, everyday wording."
+    "but start by addressing the request itself, not with a title, a definition or a stock "
+    "phrase such as 'It is important'. Use plain, everyday wording."
 )
 
 
