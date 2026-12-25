@@ -43,6 +43,7 @@ This natural quality contrast makes the dataset well-suited for DPO fine-tuning 
 | `rejected` | string | The dispreferred, low-quality response |
 | `rejected_type` | string | How the rejected response is bad: `vague` or `terse` |
 | `topic` | string | The subject area (e.g. "quantum entanglement", "Stoicism") |
+| `model` | string | The model that wrote both responses |
 | `timestamp` | string | UTC timestamp when the pair was generated |
 
 ## Domains
@@ -56,10 +57,10 @@ Prompts are sampled uniformly across 17 categories:
 
 ## Generation
 
-- **Generator**: `meta-llama/Llama-3.1-8B-Instruct` via HuggingFace Serverless Inference
+- **Generator**: `google/gemma-4-31B-it` via HuggingFace Serverless Inference
 - **Chosen system prompt**: expert assistant, thorough and structured
 - **Rejected system prompts**: a vague, padded answer of matching length, or a brief and superficial one
-- **Quality filter**: pairs where either response is below 200 (chosen) or 30 (rejected) characters or the responses are identical are discarded. Newer pairs are also discarded if either response hit its token cap
+- **Quality filter**: pairs where either response is below 200 (chosen) or 30 (rejected) characters or the responses are identical are discarded. Pairs are also discarded if either response hit its token cap, or if a vague response is less than half or more than twice as long as the chosen one
 
 ## Known Issues
 
@@ -79,7 +80,7 @@ dataset = load_dataset("iPwnds/Project-Silkworm", split="train")
 
 ## Changes
 
-- **December 2026:** pairs made earlier used a 512-token cap, and about 86% of their chosen responses stopped mid-sentence. Their chosen responses were regenerated for the same prompts, and most got a new `vague` rejected response. The originals are in `archive/superseded.parquet`:
+- **December 2026:** pairs made earlier used a 512-token cap, and about 86% of their chosen responses stopped mid-sentence. Both responses were regenerated for the same prompts, and the generator changed from Llama 3.1 8B to Gemma 4 31B. The originals are in `archive/superseded.parquet`:
 
 ```python
 load_dataset("iPwnds/Project-Silkworm", data_files="archive/superseded.parquet", split="train")
@@ -87,4 +88,4 @@ load_dataset("iPwnds/Project-Silkworm", data_files="archive/superseded.parquet",
 
 ## License
 
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Outputs come from Llama 3.1, so the [Llama 3.1 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE) terms also apply.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The originals in `archive/superseded.parquet` came from Llama 3.1, so the [Llama 3.1 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE) also applies to that file.

@@ -108,7 +108,7 @@ def test_quality_filter(monkeypatch, replies, reason):
 def test_vague_answer_matches_chosen_length(monkeypatch):
     calls = _fake_client(monkeypatch, ("word " * 100, "stop"), ("filler " * 80, "stop"))
     generator.generate_responses("q", "vague")
-    assert "about 112 words" in calls[1]["messages"][0]["content"]
+    assert "about 105 words" in calls[1]["messages"][0]["content"]
 
 
 def test_vague_answer_of_wrong_length_is_rejected(monkeypatch):
@@ -291,6 +291,7 @@ def test_repair_replaces_legacy_rows_and_archives_them(monkeypatch):
     assert repair.apply() == 1
     df = pd.read_parquet(uploader.LOCAL_DATA_PATH).set_index("prompt")
     assert df.loc["p", ["chosen", "rejected", "rejected_type"]].tolist() == [GOOD, "vague", "vague"]
+    assert df.loc["p", "model"] == config.HF_MODEL
     assert df.loc["p2", "chosen"] == ROW["chosen"]
     assert pd.read_parquet(uploader.ARCHIVE_PATH)["chosen"].tolist() == ["cut o"]
     assert repair.apply() == 0  # running it again changes nothing
@@ -302,6 +303,7 @@ def test_repair_resumes_after_interruption(monkeypatch):
     repair.REPAIRS_PATH.write_text(json.dumps(rows[0]) + '\n{"prompt": "b", "cho')
     asked = []
     monkeypatch.setattr(generator, "generate_chosen", lambda prompt: asked.append(prompt) or GOOD)
+    monkeypatch.setattr(generator, "generate_terse", lambda prompt: TERSE)
     monkeypatch.setattr(repair, "VAGUE_SHARE", 0)
     repair.generate(workers=1)
     assert asked == ["b"]

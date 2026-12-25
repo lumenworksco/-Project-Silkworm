@@ -6,7 +6,7 @@ load_dotenv()
 
 HF_TOKEN = os.getenv("HF_TOKEN", "")
 HF_DATASET_REPO = os.getenv("HF_DATASET_REPO", "")
-HF_MODEL = os.getenv("HF_MODEL", "meta-llama/Llama-3.1-8B-Instruct")
+HF_MODEL = os.getenv("HF_MODEL", "google/gemma-4-31B-it")
 # How Hugging Face picks a provider: "cheapest", "fastest", a provider name such as
 # "groq", or empty for the account default.
 HF_ROUTING = os.getenv("HF_ROUTING", "cheapest")
@@ -14,9 +14,9 @@ UPLOAD_EVERY = int(os.getenv("UPLOAD_EVERY", "50"))
 MIN_CHOSEN_LENGTH = int(os.getenv("MIN_CHOSEN_LENGTH", "200"))
 MIN_REJECTED_LENGTH = int(os.getenv("MIN_REJECTED_LENGTH", "30"))
 REQUEST_DELAY = float(os.getenv("REQUEST_DELAY", "1.5"))
-# Llama 3.1 8B usually finishes an expert answer in 450-700 tokens. Answers that
-# still hit the cap are discarded, so setting this too low wastes generations.
-MAX_CHOSEN_TOKENS = int(os.getenv("MAX_CHOSEN_TOKENS", "1024"))
+# Gemma 4 31B averages about 1,000 tokens for an expert answer. Answers that hit the
+# cap are discarded, so setting this too low wastes generations.
+MAX_CHOSEN_TOKENS = int(os.getenv("MAX_CHOSEN_TOKENS", "2048"))
 MAX_REJECTED_TOKENS = int(os.getenv("MAX_REJECTED_TOKENS", "256"))
 REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "120"))
 # Share of rejected answers that are vague but about as long as the chosen one.
@@ -47,10 +47,10 @@ VAGUE_SYSTEM = (
     "You are an assistant who knows little about the topic but still writes a long, "
     "confident-sounding answer of about {words} words. Rely on generalities and filler, "
     "repeat yourself, give no concrete examples and no reasoning, and only partly address "
-    "the question. Avoid false claims. Never admit that you know little."
+    "the question. Avoid false claims. Never admit that you know little. "
+    # Expert answers are always formatted, so plain prose would give these away.
+    "Structure the answer with Markdown headings, bold text and bulleted or numbered lists."
 )
-# Added to half of the vague answers, so that formatting does not give them away.
-VAGUE_FORMATTED = " Structure the answer with headings and bulleted or numbered lists."
 
 
 def config_problems() -> list[str]:
