@@ -88,9 +88,9 @@ def collect(limit: int | None, workers: int, per_category: bool = False) -> str:
     print(f"{len(picked)} prompts plus {len(ANSWERS)} maths problems, {len(jobs)} answers to generate", flush=True)
 
     def save():
-        parts = [part for part in (table, pd.DataFrame(rows, columns=COLUMNS)) if len(part)]
-        if parts:
-            merged = pd.concat(parts, ignore_index=True)
+        records = table.to_dict("records") + rows
+        if records:
+            merged = pd.DataFrame(records, columns=COLUMNS)
             merged["correct"] = merged["correct"].astype("boolean")
             write_parquet(merged, COMPARISON_PATH)
 
