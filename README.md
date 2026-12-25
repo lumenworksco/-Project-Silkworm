@@ -2,12 +2,12 @@
 
 An automated pipeline that generates a continuously growing **DPO (Direct Preference Optimization) preference dataset** and uploads it to the Hugging Face Hub.
 
-For each prompt, the same model answers twice under two different system prompts: a thorough expert one (**chosen**) and a terse, superficial one (**rejected**). The quality contrast gives preference pairs without human annotation.
+For each prompt, the same model answers twice: once as a thorough expert (**chosen**) and once badly on purpose (**rejected**). Most rejected answers are vague but about as long as the good one; the rest are terse. The quality contrast gives preference pairs without human annotation.
 
 - **Dataset:** [`iPwnds/Project-Silkworm`](https://huggingface.co/datasets/iPwnds/Project-Silkworm) on Hugging Face
 - **Website:** [lumenworksco.github.io/-Project-Silkworm](https://lumenworksco.github.io/-Project-Silkworm/)
 - **Dataset card:** see [`DATASET_CARD.md`](DATASET_CARD.md)
-- **Status at last run:** ~2,870 accepted pairs from ~4,750 generations, across 17 domains
+- **Status on 2026-12-25:** ~3,900 accepted pairs from ~5,900 generations, across 17 domains
 
 ## How it works
 
@@ -18,11 +18,13 @@ topics.py ──► sample_prompt() ──► generator.py ──► quality fil
                                                    data/dataset.parquet ──► Hugging Face Hub
 ```
 
-1. `topics.py` samples a topic from 17 domains (science, technology, mathematics, history, philosophy, economics, psychology, health, culture, practical, environment, politics, law, linguistics, literature, astronomy, data science) and builds a prompt.
-2. `generator.py` calls the HF Serverless Inference API twice with retries and exponential backoff: once with the expert system prompt (max 512 tokens) and once with the terse one (max 256 tokens).
-3. Pairs are discarded if the chosen answer is shorter than `MIN_CHOSEN_LENGTH`, the rejected one is shorter than `MIN_REJECTED_LENGTH`, or the two are identical.
-4. Accepted pairs are appended to `data/pending.jsonl`. Every `UPLOAD_EVERY` pairs, `uploader.py` merges them into `data/dataset.parquet` and uploads it. Prompts already in the parquet are skipped.
-5. `main.py` shows a live terminal dashboard. Ctrl+C stops cleanly and uploads the final batch.
+1. `topics.py` samples an unused prompt from 17 domains (science, technology, mathematics, history, philosophy, economics, psychology, health, culture, practical, environment, politics, law, linguistics, literature, astronomy, data science) and 30 templates, about 25,500 prompts in total. The run stops when all of them have been used.
+2. `generator.py` calls Llama 3.1 8B through Hugging Face's inference router, with retries and exponential backoff. `VAGUE_SHARE` of the pairs get a vague, length-matched rejected answer; the others get a terse one, which is generated first because it is cheap and often too short to use.
+3. Pairs are discarded if the chosen answer is shorter than `MIN_CHOSEN_LENGTH`, the rejected one is shorter than `MIN_REJECTED_LENGTH`, either one hit its token cap (so it stops mid-sentence), a vague answer is less than half or more than twice as long as the chosen one, or the two are identical.
+4. Accepted pairs are appended to `data/pending.jsonl`. Every `UPLOAD_EVERY` pairs, `uploader.py` merges them into `data/dataset.parquet` and uploads it with the dataset card. If an upload fails, the pairs stay on disk and it is retried after five minutes.
+5. `main.py` shows a live terminal dashboard, including why pairs were skipped. Ctrl+C stops cleanly and uploads the final batch; a second Ctrl+C quits immediately. Problems that retrying cannot fix (bad token, no credits, unknown model) stop the run with a message.
+
+Only one run can use `data/` at a time.
 
 ## Setup
 
@@ -46,10 +48,16 @@ Set in `.env` (see `.env.example`):
 | `HF_TOKEN` | – | Hugging Face token (write access) |
 | `HF_DATASET_REPO` | – | Target dataset repo, e.g. `user/my-dataset` |
 | `HF_MODEL` | `meta-llama/Llama-3.1-8B-Instruct` | Model used for generation |
+| `HF_ROUTING` | `cheapest` | Provider choice: `cheapest`, `fastest`, a provider name, or empty for your account default |
+| `VAGUE_SHARE` | `0.75` | Share of rejected answers that are vague and length-matched; the rest are terse |
+| `MAX_SPEND_USD` | `0` | Stop a run after spending this much on inference; `0` means no limit |
 | `UPLOAD_EVERY` | `50` | Accepted pairs between uploads |
 | `MIN_CHOSEN_LENGTH` | `200` | Minimum characters for a chosen response |
 | `MIN_REJECTED_LENGTH` | `30` | Minimum characters for a rejected response |
+| `MAX_CHOSEN_TOKENS` | `1024` | Token cap for a chosen response; answers that hit it are discarded |
+| `MAX_REJECTED_TOKENS` | `256` | Token cap for a rejected response; answers that hit it are discarded |
 | `REQUEST_DELAY` | `1.5` | Seconds to sleep between API calls |
+| `REQUEST_TIMEOUT` | `120` | Seconds before an API call is abandoned and retried |
 
 ## Project layout
 
@@ -59,6 +67,8 @@ Set in `.env` (see `.env.example`):
 | `generator.py` | Chosen/rejected generation and quality filtering |
 | `topics.py` | Topic lists and prompt templates |
 | `uploader.py` | Local storage, stats and Hub upload |
+| `repair.py` | Regenerates pairs made before truncation checks existed |
+| `audit.py` | Dataset quality report and export of complete pairs |
 | `config.py` | Environment-driven settings and system prompts |
 | `site/` | Project website (static, deployed to GitHub Pages) |
 | `tests/` | Pytest suite |
@@ -70,7 +80,24 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Covers prompt sampling, the quality filter and local storage. The Hub upload and live API calls are not tested.
+Covers prompt sampling, generation and its error handling, the quality filter, local storage, the main loop, and the repair and audit tools. The API and the Hub are faked, so live calls are not tested.
+
+## Auditing the data
+
+```bash
+python audit.py                                  # report only
+python audit.py --export data/complete.parquet   # also write the pairs that look complete
+```
+
+It never modifies the dataset.
+
+## Repairing old pairs
+
+Pairs without a `rejected_type` were made with a 512-token cap and no truncation check. With the pipeline stopped, `python repair.py` regenerates them for the same prompts, moves the originals to `data/archive/superseded.parquet` and uploads the result. It can be interrupted and rerun.
+
+## Cost
+
+The dashboard shows the cost reported by the API. In a December 2026 test, 1,000 vague pairs cost about $0.06 with `HF_ROUTING=cheapest`. Set `MAX_SPEND_USD` for a hard stop.
 
 ## Using the dataset
 
@@ -80,12 +107,12 @@ from datasets import load_dataset
 ds = load_dataset("iPwnds/Project-Silkworm", split="train")
 ```
 
-Columns: `prompt`, `chosen`, `rejected`, `topic`, `timestamp`. The format works with [TRL](https://github.com/huggingface/trl)'s `DPOTrainer`.
+Columns: `prompt`, `chosen`, `rejected`, `topic`, `rejected_type` (`vague` or `terse`), `timestamp`. The format works with [TRL](https://github.com/huggingface/trl)'s `DPOTrainer`.
 
 ## Limitations
 
 - Pairs are synthetic. "Chosen" means "answered under the expert prompt", not human-verified correctness, so responses may contain factual errors.
-- The rejected side is deliberately low quality, so a model trained on it learns mostly a length and effort preference.
+- The rejected side is written badly on purpose, so it does not show the subtler mistakes models make naturally. In terse pairs the chosen answer is always much longer; use only `rejected_type == "vague"` to avoid that length signal.
 - Generated by a single 8B model, so it inherits that model's biases and gaps.
 
 ## License

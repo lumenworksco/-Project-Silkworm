@@ -1,4 +1,5 @@
 import random
+from collections.abc import Collection
 
 TOPICS = {
     "science": [
@@ -412,9 +413,27 @@ PROMPT_TEMPLATES = [
 ]
 
 
-def sample_prompt() -> tuple[str, str]:
-    category = random.choice(list(TOPICS.keys()))
-    topic = random.choice(TOPICS[category])
-    template = random.choice(PROMPT_TEMPLATES)
-    prompt = template.format(topic=topic)
-    return topic, prompt
+def all_prompts() -> set[str]:
+    return {
+        template.format(topic=topic)
+        for topics in TOPICS.values()
+        for topic in topics
+        for template in PROMPT_TEMPLATES
+    }
+
+
+def sample_prompt(seen: Collection[str] = frozenset()) -> tuple[str, str] | None:
+    """Pick a random unseen (topic, prompt), uniform over categories.
+
+    Returns None once every prompt has been used.
+    """
+    for category in random.sample(list(TOPICS), len(TOPICS)):
+        unseen = [
+            (topic, prompt)
+            for topic in TOPICS[category]
+            for template in PROMPT_TEMPLATES
+            if (prompt := template.format(topic=topic)) not in seen
+        ]
+        if unseen:
+            return random.choice(unseen)
+    return None

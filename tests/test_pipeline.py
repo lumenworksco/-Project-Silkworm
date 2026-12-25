@@ -1,9 +1,42 @@
 import json
+from types import SimpleNamespace
 
+import pandas as pd
+import pytest
+
+import audit
+import config
 import generator
+import main
+import repair
 import topics
 import uploader
 
+ROW = {"prompt": "p", "chosen": "c", "rejected": "r", "topic": "t", "timestamp": "now"}
+GOOD = "a" * generator.MIN_CHOSEN_LENGTH
+TERSE = "b" * generator.MIN_REJECTED_LENGTH
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    """Keep every test away from the real data/, the network and real sleeps."""
+    for name, filename in {
+        "PENDING_PATH": "pending.jsonl", "BAD_LINES_PATH": "pending.bad.jsonl",
+        "LOCAL_DATA_PATH": "dataset.parquet", "STATS_PATH": "stats.json", "LOCK_PATH": ".lock",
+        "ARCHIVE_PATH": "archive/superseded.parquet",
+    }.items():
+        monkeypatch.setattr(uploader, name, tmp_path / filename)
+    for name in ("LOCAL_DATA_PATH", "ARCHIVE_PATH"):
+        monkeypatch.setattr(repair, name, getattr(uploader, name))
+    monkeypatch.setattr(repair, "REPAIRS_PATH", tmp_path / "repairs.jsonl")
+    monkeypatch.setattr(generator, "spend", generator.Spend())
+    monkeypatch.setattr(uploader, "api", SimpleNamespace(create_commit=lambda **kw: None))
+    monkeypatch.setattr(generator, "client", None)
+    monkeypatch.setattr(generator.time, "sleep", lambda s: None)
+    return tmp_path
+
+
+# --- topics ---
 
 def test_sample_prompt_contains_topic():
     all_topics = {t for ts in topics.TOPICS.values() for t in ts}
@@ -19,55 +52,285 @@ def test_templates_format_cleanly():
         assert "{" not in template.format(topic="x")
 
 
-def _fake_chat(helpful, terse):
-    replies = iter([helpful, terse])
-    return lambda messages, max_tokens: next(replies)
+def test_sample_prompt_only_returns_unseen():
+    prompts = topics.all_prompts()
+    last = next(iter(prompts))
+    assert topics.sample_prompt(prompts - {last})[1] == last
+    assert topics.sample_prompt(prompts) is None
 
 
-def _run(monkeypatch, helpful, terse):
-    monkeypatch.setattr(generator, "_chat", _fake_chat(helpful, terse))
-    monkeypatch.setattr(generator.time, "sleep", lambda s: None)
-    return generator.generate_responses("q")
+# --- generator ---
+
+def _fake_client(monkeypatch, *replies):
+    """Each reply is an exception to raise or a (text, finish_reason) pair."""
+    calls = []
+    queue = iter(replies)
+
+    def chat_completion(**kwargs):
+        calls.append(kwargs)
+        reply = next(queue)
+        if isinstance(reply, Exception):
+            raise reply
+        text, finish = reply
+        return SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=finish)
+        ])
+
+    monkeypatch.setattr(generator, "client", SimpleNamespace(chat_completion=chat_completion))
+    return calls
+
+
+def _http_error(status):
+    error = RuntimeError("boom")
+    error.response = SimpleNamespace(status_code=status)
+    return error
 
 
 def test_accepts_good_pair(monkeypatch):
-    good = "a" * generator.MIN_CHOSEN_LENGTH
-    terse = "b" * generator.MIN_REJECTED_LENGTH
-    assert _run(monkeypatch, good, terse) == (good, terse)
+    _fake_client(monkeypatch, (TERSE, "stop"), (GOOD, "stop"))
+    assert generator.generate_responses("q") == (GOOD, TERSE)
 
 
-def test_rejects_short_chosen(monkeypatch):
-    assert _run(monkeypatch, "a" * (generator.MIN_CHOSEN_LENGTH - 1), "b" * 40) is None
+@pytest.mark.parametrize("replies, reason", [
+    ([(TERSE[:-1], "stop")], "rejected too short"),
+    ([(TERSE, "length")], "rejected truncated"),
+    ([(TERSE, "stop"), (GOOD[:-1], "stop")], "chosen too short"),
+    ([(TERSE, "stop"), (GOOD, "length")], "chosen truncated"),
+    ([(GOOD, "stop"), (GOOD, "stop")], "identical"),
+])
+def test_quality_filter(monkeypatch, replies, reason):
+    calls = _fake_client(monkeypatch, *replies)
+    with pytest.raises(generator.PairRejected, match=reason):
+        generator.generate_responses("q")
+    assert len(calls) == len(replies)  # no long answer once the terse one fails
 
 
-def test_rejects_short_rejected(monkeypatch):
-    assert _run(monkeypatch, "a" * 300, "b" * (generator.MIN_REJECTED_LENGTH - 1)) is None
+def test_vague_answer_matches_chosen_length(monkeypatch):
+    calls = _fake_client(monkeypatch, ("word " * 100, "stop"), ("filler " * 80, "stop"))
+    generator.generate_responses("q", "vague")
+    assert "about 112 words" in calls[1]["messages"][0]["content"]
 
 
-def test_rejects_identical(monkeypatch, ):
-    monkeypatch.setattr(generator, "MIN_CHOSEN_LENGTH", 10)
-    assert _run(monkeypatch, "same text here", "same text here") is None
+def test_vague_answer_of_wrong_length_is_rejected(monkeypatch):
+    _fake_client(monkeypatch, (GOOD, "stop"), (GOOD[:50], "stop"))
+    with pytest.raises(generator.PairRejected, match="length mismatch"):
+        generator.generate_responses("q", "vague")
 
 
-def test_rejects_failed_call(monkeypatch):
-    assert _run(monkeypatch, None, "b" * 40) is None
+def test_spend_adds_reported_cost():
+    generator.spend.add(SimpleNamespace(usage=SimpleNamespace(cost=0.25)))
+    generator.spend.add(SimpleNamespace(usage=None))  # provider reports no cost
+    assert generator.spend.usd == 0.25
 
 
-def test_consolidate_merges_and_clears_pending(tmp_path, monkeypatch):
-    monkeypatch.setattr(uploader, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(uploader, "PENDING_PATH", tmp_path / "pending.jsonl")
-    monkeypatch.setattr(uploader, "LOCAL_DATA_PATH", tmp_path / "dataset.parquet")
-    row = {"prompt": "p", "chosen": "c", "rejected": "r", "topic": "t", "timestamp": "now"}
-    uploader.save_example(row)
-    uploader.save_example({**row, "prompt": "p2"})
+def test_retries_then_succeeds(monkeypatch):
+    _fake_client(monkeypatch, _http_error(503), ("", "stop"), (TERSE, "stop"), (GOOD, "stop"))
+    assert generator.generate_responses("q") == (GOOD, TERSE)
+
+
+def test_gives_up_after_retries(monkeypatch):
+    calls = _fake_client(monkeypatch, *[_http_error(429)] * 5)
+    with pytest.raises(generator.APIError, match="429"):
+        generator.generate_responses("q")
+    assert len(calls) == generator._MAX_RETRIES
+
+
+@pytest.mark.parametrize("status", [401, 402, 403, 404])
+def test_fatal_errors_are_not_retried(monkeypatch, status):
+    calls = _fake_client(monkeypatch, _http_error(status))
+    with pytest.raises(generator.FatalAPIError):
+        generator.generate_responses("q")
+    assert len(calls) == 1
+
+
+# --- storage ---
+
+def test_consolidate_merges_and_clears_pending(isolated):
+    uploader.save_example(ROW)
+    uploader.save_example({**ROW, "prompt": "p2"})
     assert uploader.consolidate() == 2
-    assert not (tmp_path / "pending.jsonl").exists()
-    uploader.save_example({**row, "prompt": "p3"})
+    assert not uploader.PENDING_PATH.exists()
+    uploader.save_example({**ROW, "prompt": "p3"})
     assert uploader.consolidate() == 1
     assert uploader.load_seen_prompts() == {"p", "p2", "p3"}
+    assert not list(isolated.glob("*.tmp"))
 
 
-def test_save_stats_omits_private_keys(tmp_path, monkeypatch):
-    monkeypatch.setattr(uploader, "STATS_PATH", tmp_path / "stats.json")
-    uploader.save_stats({"total_accepted": 3, "_start_ts": 1.0})
-    assert json.loads((tmp_path / "stats.json").read_text()) == {"total_accepted": 3}
+def test_consolidate_does_not_add_rows_twice():
+    # Same state as a crash between writing the parquet and clearing pending.
+    uploader.save_example(ROW)
+    uploader.consolidate()
+    uploader.save_example(ROW)
+    assert uploader.consolidate() == 0
+    assert len(pd.read_parquet(uploader.LOCAL_DATA_PATH)) == 1
+
+
+def test_seen_prompts_include_pending():
+    uploader.save_example(ROW)
+    assert uploader.load_seen_prompts() == {"p"}
+    assert uploader.count_pending() == 1
+
+
+def test_broken_pending_line_is_set_aside():
+    uploader.save_example(ROW)
+    with open(uploader.PENDING_PATH, "a") as f:
+        f.write('{"prompt": "cut o')
+    assert uploader.consolidate() == 1
+    assert uploader.BAD_LINES_PATH.read_text() == '{"prompt": "cut o\n'
+
+
+def test_stats_round_trip():
+    stats = uploader.load_stats()
+    stats["total_accepted"] = 3
+    uploader.save_stats(stats)
+    assert uploader.load_stats() == stats
+    assert json.loads(uploader.STATS_PATH.read_text())["total_accepted"] == 3
+
+
+@pytest.mark.skipif(uploader.fcntl is None, reason="needs fcntl")
+def test_lock_is_exclusive():
+    first = uploader.acquire_lock()
+    assert uploader.acquire_lock() is None
+    first.close()
+    second = uploader.acquire_lock()
+    assert second is not None
+    second.close()
+
+
+# --- main loop ---
+
+@pytest.fixture
+def pipeline(monkeypatch):
+    p = main.Pipeline()
+    monkeypatch.setattr(p, "pause", lambda s: None)
+    monkeypatch.setattr(main, "generate_responses", lambda prompt, style: (GOOD, TERSE))
+    return p
+
+
+def _raiser(error):
+    def raise_it(*args, **kwargs):
+        raise error
+    return raise_it
+
+
+def test_uploads_when_batch_is_full(monkeypatch, pipeline):
+    monkeypatch.setattr(main, "UPLOAD_EVERY", 2)
+    pipeline.step()
+    assert (pipeline.pending, pipeline.stats["total_uploads"]) == (1, 0)
+    pipeline.step()
+    assert (pipeline.pending, pipeline.stats["total_uploads"]) == (0, 1)
+
+
+def test_failed_upload_keeps_pairs_and_waits(monkeypatch, pipeline):
+    monkeypatch.setattr(main, "UPLOAD_EVERY", 1)
+    attempts = []
+
+    def fail(**kwargs):
+        attempts.append(1)
+        raise OSError("offline")
+
+    monkeypatch.setattr(uploader.api, "create_commit", fail)
+    pipeline.step()
+    pipeline.step()
+    assert len(attempts) == 1  # the second step waits before trying again
+    assert pipeline.pending == 2
+    assert "offline" in pipeline.upload_error
+    assert len(uploader.load_seen_prompts()) == 2
+
+
+def test_skips_are_counted_by_reason(monkeypatch, pipeline):
+    monkeypatch.setattr(main, "generate_responses", _raiser(generator.PairRejected("chosen truncated")))
+    pipeline.step()
+    pipeline.step()
+    assert uploader.load_stats()["skip_reasons"] == {"chosen truncated": 2}
+
+
+def test_fatal_error_stops_run_but_uploads_pending(monkeypatch, pipeline):
+    pipeline.step()
+    monkeypatch.setattr(main, "generate_responses", _raiser(generator.FatalAPIError("no credits")))
+    assert pipeline.run() == 1
+    assert pipeline.stats["total_uploads"] == 1
+
+
+def test_spending_cap_stops_run(monkeypatch, pipeline):
+    monkeypatch.setattr(main, "MAX_SPEND_USD", 0.5)
+    generator.spend.usd = 0.5
+    assert pipeline.run() == 1
+    assert pipeline.session_accepted == 0
+
+
+def test_stops_when_prompts_run_out(pipeline):
+    pipeline.seen = topics.all_prompts()
+    assert pipeline.run() == 0
+
+
+def test_elapsed_does_not_wrap_after_a_day():
+    assert main.format_elapsed(90_061) == "25:01:01"
+
+
+def test_config_problems(monkeypatch):
+    monkeypatch.setattr(config, "HF_TOKEN", "")
+    monkeypatch.setattr(config, "HF_DATASET_REPO", "no-slash")
+    assert len(config.config_problems()) == 2
+    monkeypatch.setattr(config, "HF_TOKEN", "hf_x")
+    monkeypatch.setattr(config, "HF_DATASET_REPO", "user/repo")
+    assert config.config_problems() == []
+
+
+# --- repair ---
+
+def test_repair_replaces_legacy_rows_and_archives_them(monkeypatch):
+    legacy = {**ROW, "chosen": "cut o", "rejected": TERSE}
+    new = {**ROW, "prompt": "p2", "rejected_type": "terse"}
+    uploader.write_parquet(pd.DataFrame([legacy, new]), uploader.LOCAL_DATA_PATH)
+    monkeypatch.setattr(generator, "generate_chosen", lambda prompt: GOOD)
+    monkeypatch.setattr(generator, "generate_vague", lambda prompt, chosen: "vague")
+    monkeypatch.setattr(repair, "VAGUE_SHARE", 1)
+
+    assert repair.generate(workers=2) == ""
+    assert repair.apply() == 1
+    df = pd.read_parquet(uploader.LOCAL_DATA_PATH).set_index("prompt")
+    assert df.loc["p", ["chosen", "rejected", "rejected_type"]].tolist() == [GOOD, "vague", "vague"]
+    assert df.loc["p2", "chosen"] == ROW["chosen"]
+    assert pd.read_parquet(uploader.ARCHIVE_PATH)["chosen"].tolist() == ["cut o"]
+    assert repair.apply() == 0  # running it again changes nothing
+
+
+def test_repair_resumes_after_interruption(monkeypatch):
+    rows = [{**ROW, "prompt": p, "rejected": TERSE} for p in ("a", "b")]
+    uploader.write_parquet(pd.DataFrame(rows), uploader.LOCAL_DATA_PATH)
+    repair.REPAIRS_PATH.write_text(json.dumps(rows[0]) + '\n{"prompt": "b", "cho')
+    asked = []
+    monkeypatch.setattr(generator, "generate_chosen", lambda prompt: asked.append(prompt) or GOOD)
+    monkeypatch.setattr(repair, "VAGUE_SHARE", 0)
+    repair.generate(workers=1)
+    assert asked == ["b"]
+    assert set(repair.load_repairs()) == {"a", "b"}
+
+
+def test_repair_stops_on_fatal_error(monkeypatch):
+    uploader.write_parquet(pd.DataFrame([ROW]), uploader.LOCAL_DATA_PATH)
+    monkeypatch.setattr(generator, "generate_chosen", _raiser(generator.FatalAPIError("no credits")))
+    assert repair.generate(workers=1) == "no credits"
+
+
+# --- audit ---
+
+@pytest.mark.parametrize("text, cut", [
+    ("A full sentence.", False), ("Ends in bold**", False), ("(aside)\n", False),
+    ("cut off in the mid", True), ("one, two,", True),
+])
+def test_looks_truncated(text, cut):
+    assert audit.looks_truncated(text) is cut
+
+
+def test_audit_export_keeps_only_complete_pairs(isolated, monkeypatch):
+    source, out = isolated / "in.parquet", isolated / "out.parquet"
+    pd.DataFrame([
+        {**ROW, "chosen": "Done.", "rejected": "Yes."},
+        {**ROW, "prompt": "p2", "chosen": "Not do", "rejected": "Yes."},
+    ]).to_parquet(source)
+    monkeypatch.setattr("sys.argv", ["audit.py", "--input", str(source), "--export", str(out)])
+    audit.main()
+    assert pd.read_parquet(out)["prompt"].tolist() == ["p"]
+    assert len(pd.read_parquet(source)) == 2

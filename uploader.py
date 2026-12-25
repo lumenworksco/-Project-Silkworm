@@ -1,91 +1,158 @@
 import json
-import pandas as pd
-from pathlib import Path
+import os
 from datetime import datetime, timezone
-from huggingface_hub import HfApi
+from pathlib import Path
+
+import pandas as pd
+from huggingface_hub import CommitOperationAdd, HfApi
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+
 from config import (
     HF_TOKEN, HF_DATASET_REPO,
-    LOCAL_DATA_PATH, PENDING_PATH, STATS_PATH, DATA_DIR,
+    LOCAL_DATA_PATH, PENDING_PATH, BAD_LINES_PATH, STATS_PATH, LOCK_PATH,
+    ARCHIVE_PATH, CARD_PATH,
 )
 
 api = HfApi(token=HF_TOKEN)
 
-DEFAULT_STATS = {
-    "total_generated": 0,
-    "total_accepted": 0,
-    "total_rejected": 0,
-    "total_uploads": 0,
-    "last_upload": None,
-    "start_time": datetime.now(timezone.utc).isoformat(),
-}
+
+def acquire_lock():
+    """Return an open lock file, or None if another run holds it.
+
+    The OS releases the lock when the process exits, however it exits.
+    """
+    LOCK_PATH.parent.mkdir(exist_ok=True)
+    handle = open(LOCK_PATH, "w")
+    if fcntl is not None:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            return None
+    return handle
+
+
+def _temp_path(path: Path) -> Path:
+    return path.with_name(path.name + ".tmp")
+
+
+def write_parquet(df: pd.DataFrame, path: Path) -> None:
+    """Write atomically, so a crash never leaves a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _temp_path(path)
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
 
 
 def load_stats() -> dict:
     if STATS_PATH.exists():
-        with open(STATS_PATH) as f:
-            return json.load(f)
-    return DEFAULT_STATS.copy()
+        return json.loads(STATS_PATH.read_text(encoding="utf-8"))
+    return {
+        "total_generated": 0,
+        "total_accepted": 0,
+        "total_skipped": 0,
+        "total_uploads": 0,
+        "last_upload": None,
+        "start_time": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def save_stats(stats: dict) -> None:
-    public = {k: v for k, v in stats.items() if not k.startswith("_")}
-    with open(STATS_PATH, "w") as f:
-        json.dump(public, f, indent=2)
+    tmp = _temp_path(STATS_PATH)
+    tmp.write_text(json.dumps(stats, indent=2), encoding="utf-8")
+    os.replace(tmp, STATS_PATH)
+
+
+def _read_pending() -> tuple[list[dict], list[str]]:
+    """Return (rows, unparseable lines). A crash mid-write can leave the latter."""
+    rows, bad = [], []
+    if PENDING_PATH.exists():
+        with open(PENDING_PATH, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                    row["prompt"]
+                    rows.append(row)
+                except (ValueError, KeyError, TypeError):
+                    bad.append(line.rstrip("\n"))
+    return rows, bad
+
+
+def count_pending() -> int:
+    return len(_read_pending()[0])
 
 
 def load_seen_prompts() -> set[str]:
+    seen = {row["prompt"] for row in _read_pending()[0]}
     if LOCAL_DATA_PATH.exists():
-        df = pd.read_parquet(LOCAL_DATA_PATH, columns=["prompt"])
-        return set(df["prompt"].tolist())
-    return set()
+        seen.update(pd.read_parquet(LOCAL_DATA_PATH, columns=["prompt"])["prompt"])
+    return seen
 
 
 def save_example(example: dict) -> None:
-    DATA_DIR.mkdir(exist_ok=True)
-    with open(PENDING_PATH, "a") as f:
+    PENDING_PATH.parent.mkdir(exist_ok=True)
+    with open(PENDING_PATH, "a", encoding="utf-8") as f:
         f.write(json.dumps(example) + "\n")
 
 
 def consolidate() -> int:
-    if not PENDING_PATH.exists():
-        return 0
+    """Merge pending rows into the parquet file and return how many were added.
 
-    pending_rows = []
-    with open(PENDING_PATH) as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                pending_rows.append(json.loads(line))
+    The parquet file is replaced atomically and duplicates are dropped, so
+    being killed at any point neither corrupts it nor adds rows twice.
+    """
+    rows, bad = _read_pending()
+    if bad:
+        with open(BAD_LINES_PATH, "a", encoding="utf-8") as f:
+            f.writelines(line + "\n" for line in bad)
 
-    if not pending_rows:
-        return 0
+    added = 0
+    if rows:
+        combined = pd.DataFrame(rows)
+        before = 0
+        if LOCAL_DATA_PATH.exists():
+            existing = pd.read_parquet(LOCAL_DATA_PATH)
+            before = len(existing)
+            combined = pd.concat([existing, combined], ignore_index=True)
+        combined = combined.drop_duplicates("prompt", keep="first")
+        added = len(combined) - before
 
-    pending_df = pd.DataFrame(pending_rows)
+        write_parquet(combined, LOCAL_DATA_PATH)
 
-    if LOCAL_DATA_PATH.exists():
-        existing_df = pd.read_parquet(LOCAL_DATA_PATH)
-        combined = pd.concat([existing_df, pending_df], ignore_index=True)
-    else:
-        combined = pending_df
+    PENDING_PATH.unlink(missing_ok=True)
+    return added
 
-    combined.to_parquet(LOCAL_DATA_PATH, index=False)
-    PENDING_PATH.unlink()
 
-    return len(pending_rows)
+def publish(message: str) -> None:
+    """Push the dataset, its card and the archive to the Hub in one commit."""
+    card = CARD_PATH.read_text(encoding="utf-8").replace("iPwnds/Project-Silkworm", HF_DATASET_REPO)
+    files = {"data/dataset.parquet": str(LOCAL_DATA_PATH), "README.md": card.encode()}
+    if ARCHIVE_PATH.exists():
+        files["archive/superseded.parquet"] = str(ARCHIVE_PATH)
+    api.create_commit(
+        repo_id=HF_DATASET_REPO,
+        repo_type="dataset",
+        operations=[
+            CommitOperationAdd(path_in_repo=path, path_or_fileobj=content)
+            for path, content in files.items()
+        ],
+        commit_message=message,
+    )
 
 
 def upload_to_hub(stats: dict) -> None:
-    consolidated = consolidate()
-    if consolidated == 0 and not LOCAL_DATA_PATH.exists():
+    added = consolidate()
+    if not LOCAL_DATA_PATH.exists():
         return
 
-    api.upload_file(
-        path_or_fileobj=str(LOCAL_DATA_PATH),
-        path_in_repo="data/dataset.parquet",
-        repo_id=HF_DATASET_REPO,
-        repo_type="dataset",
-        commit_message=f"Add {consolidated} examples (total: {stats.get('total_accepted', 0)})",
-    )
+    total = len(pd.read_parquet(LOCAL_DATA_PATH, columns=["prompt"]))
+    publish(f"Add {added} examples (total: {total})")
 
     stats["total_uploads"] = stats.get("total_uploads", 0) + 1
     stats["last_upload"] = datetime.now(timezone.utc).isoformat()
