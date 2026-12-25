@@ -69,6 +69,7 @@ Set in `.env` (see `.env.example`):
 | `uploader.py` | Local storage, stats and Hub upload |
 | `tasks.py` | Prompts beyond explanations, such as coding, maths and writing, with answers to the maths ones |
 | `compare.py` | Collects answers to the same prompts from several models |
+| `train.py` | Trains a small model on the pairs and measures it before and after |
 | `repair.py` | Regenerates pairs made before truncation checks existed |
 | `audit.py` | Dataset quality report and export of complete pairs |
 | `config.py` | Environment-driven settings and system prompts |
@@ -102,6 +103,27 @@ python compare.py --upload    # also publish the table
 ```
 
 This asks the models listed in `compare.py` the same prompts, with one prompt per topic, and reuses the dataset's own answers. All models also answer 128 maths problems whose results are known, so correctness is checked without paying for a judge model. Finished answers are never paid for twice, and `MAX_SPEND_USD` applies.
+
+## Testing the dataset by training on it
+
+```bash
+pip install -r requirements-train.txt
+python train.py --steps 10 --quick   # check speed and memory
+python train.py --steps 120
+```
+
+This trains a small model with DPO and measures it before and after on held-out questions. It needs no API credits. On an M4 Mac with 16 GB, 120 steps used about 5 GB of memory and took about 5 minutes, plus about 5 minutes for each measurement.
+
+First result, with Qwen2.5 0.5B, 120 steps and 60 pairs per test. The numbers show how often the model prefers the better answer:
+
+| Test | Before | After |
+|---|---|---|
+| Good or vague answer | 37% | 88% |
+| Good or terse answer | 93% | 97% |
+| Right or wrong maths answer from real models | 5% | 7% |
+| Same maths answer with the result changed | 93% | 95% |
+
+The model learned to avoid vague answers, also on topics it had not seen, but did not get measurably better at spotting mistakes. The training loss was close to zero within about 25 steps, which means the rejected answers are easy to recognize. This is one short run with a very small model.
 
 ## Repairing old pairs
 
