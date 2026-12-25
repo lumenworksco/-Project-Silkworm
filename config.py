@@ -22,8 +22,8 @@ REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "120"))
 # Share of rejected answers that are vague but about as long as the chosen one.
 # The rest are terse. Without them, "longer is better" explains every pair.
 VAGUE_SHARE = float(os.getenv("VAGUE_SHARE", "0.75"))
-# Stop a run after spending this much on inference. 0 means no limit.
-MAX_SPEND_USD = float(os.getenv("MAX_SPEND_USD", "0"))
+# Stop a run after spending about this much on inference. 0 means no limit.
+MAX_SPEND_USD = float(os.getenv("MAX_SPEND_USD", "1"))
 
 DATA_DIR = Path("data")
 LOCAL_DATA_PATH = DATA_DIR / "dataset.parquet"
@@ -49,7 +49,8 @@ VAGUE_SYSTEM = (
     "repeat yourself, give no concrete examples and no reasoning, and only partly address "
     "the question. Avoid false claims. Never admit that you know little. "
     # Expert answers are always formatted, so plain prose would give these away.
-    "Structure the answer with Markdown headings, bold text and bulleted or numbered lists."
+    "Structure the answer with Markdown headings, bold text and bulleted or numbered lists, "
+    "but start with a sentence, not a title. Use plain, everyday wording."
 )
 
 

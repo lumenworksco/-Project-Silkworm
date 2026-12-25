@@ -59,6 +59,20 @@ def test_sample_prompt_only_returns_unseen():
     assert topics.sample_prompt(prompts) is None
 
 
+def test_sampling_prefers_least_used_topics(monkeypatch):
+    monkeypatch.setattr(topics, "TOPICS", {"x": ["gravity", "inertia"]})
+    seen = set(topics.prompts_for("gravity")[:3])
+    assert topics.sample_prompt(seen)[0] == "inertia"
+
+
+@pytest.mark.parametrize("topic, singular", [
+    ("photosynthesis", True), ("game theory", True), ("economics", True),
+    ("black holes", False), ("the moons of Jupiter", False), ("how to cook", False), ("war and peace", False),
+])
+def test_ungrammatical_prompts_are_left_out(topic, singular):
+    assert (f"How does {topic} work?" in topics.prompts_for(topic)) is singular
+
+
 # --- generator ---
 
 def _fake_client(monkeypatch, *replies):
@@ -88,7 +102,7 @@ def _http_error(status):
 
 def test_accepts_good_pair(monkeypatch):
     _fake_client(monkeypatch, (TERSE, "stop"), (GOOD, "stop"))
-    assert generator.generate_responses("q") == (GOOD, TERSE)
+    assert generator.generate_responses("q") == (GOOD, TERSE, "terse")
 
 
 @pytest.mark.parametrize("replies, reason", [
@@ -112,9 +126,9 @@ def test_vague_answer_matches_chosen_length(monkeypatch):
 
 
 def test_vague_answer_of_wrong_length_is_rejected(monkeypatch):
-    _fake_client(monkeypatch, (GOOD, "stop"), (GOOD[:50], "stop"))
+    _fake_client(monkeypatch, (GOOD[:50], "stop"))
     with pytest.raises(generator.PairRejected, match="length mismatch"):
-        generator.generate_responses("q", "vague")
+        generator.generate_vague("q", GOOD)
 
 
 def test_spend_adds_reported_cost():
@@ -123,9 +137,31 @@ def test_spend_adds_reported_cost():
     assert generator.spend.usd == 0.25
 
 
+def test_normalize_markdown():
+    text = "Intro\n\n---\n\n## A\n### B\n\n```\n# comment\n\n---\n```\n\n***"
+    assert generator.normalize_markdown(text) == "Intro\n\n### A\n#### B\n\n```\n# comment\n\n---\n```"
+    assert generator.normalize_markdown("Setext\n---\nBody") == "Setext\n---\nBody"
+
+
+def test_failed_vague_answer_falls_back_to_terse(monkeypatch):
+    calls = _fake_client(monkeypatch, (GOOD, "stop"), ("x", "stop"), (TERSE, "stop"))
+    assert generator.generate_responses("q", "vague") == (GOOD, TERSE, "terse")
+    assert len(calls) == 3  # the chosen answer is not paid for twice
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("# Title\n\nBody.\n## Section", "Body.\n## Section"),
+    ("# Title\n\n---\n## 1. Intro\nBody.", "Body."),
+    ("Body.\n# Later", "Body.\n# Later"),
+    ("#hashtag start", "#hashtag start"),
+])
+def test_strip_title(text, expected):
+    assert generator.strip_title(text) == expected
+
+
 def test_retries_then_succeeds(monkeypatch):
     _fake_client(monkeypatch, _http_error(503), ("", "stop"), (TERSE, "stop"), (GOOD, "stop"))
-    assert generator.generate_responses("q") == (GOOD, TERSE)
+    assert generator.generate_responses("q") == (GOOD, TERSE, "terse")
 
 
 def test_gives_up_after_retries(monkeypatch):
@@ -203,7 +239,7 @@ def test_lock_is_exclusive():
 def pipeline(monkeypatch):
     p = main.Pipeline()
     monkeypatch.setattr(p, "pause", lambda s: None)
-    monkeypatch.setattr(main, "generate_responses", lambda prompt, style: (GOOD, TERSE))
+    monkeypatch.setattr(main, "generate_responses", lambda prompt, style: (GOOD, TERSE, style))
     return p
 
 

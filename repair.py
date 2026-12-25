@@ -50,11 +50,7 @@ def repair_pair(prompt: str) -> dict | None:
     style = "vague" if random.random() < VAGUE_SHARE else "terse"
     for _ in range(ATTEMPTS):
         try:
-            chosen = generator.generate_chosen(prompt)
-            if style == "vague":
-                rejected = generator.generate_vague(prompt, chosen)
-            else:
-                rejected = generator.generate_terse(prompt)
+            chosen, rejected, style = generator.generate_responses(prompt, style)
         except (generator.PairRejected, generator.APIError):
             continue
         return {
