@@ -7,7 +7,7 @@ For each prompt, the same model answers twice: once as a thorough expert (**chos
 - **Dataset:** [`iPwnds/Project-Silkworm`](https://huggingface.co/datasets/iPwnds/Project-Silkworm) on Hugging Face
 - **Website:** [lumenworksco.github.io/-Project-Silkworm](https://lumenworksco.github.io/-Project-Silkworm/)
 - **Dataset card:** see [`DATASET_CARD.md`](DATASET_CARD.md)
-- **Status on 2026-12-25:** 4,462 pairs across 22 domains, plus 962 prompts answered by four models
+- **Status on 2026-12-25:** 5,222 pairs across 27 domains, plus 962 prompts answered by four models
 
 ## How it works
 
@@ -18,7 +18,7 @@ topics.py ──► sample_prompt() ──► generator.py ──► quality fil
                                                    data/dataset.parquet ──► Hugging Face Hub
 ```
 
-1. `topics.py` samples an unused prompt from 17 domains (science, technology, mathematics, history, philosophy, economics, psychology, health, culture, practical, environment, politics, law, linguistics, literature, astronomy, data science) and 30 templates, about 24,200 prompts. `tasks.py` adds about 1,050 prompts for coding, databases, debugging, maths, writing, rewriting, creative writing, advice, planning and decisions. Topics used least so far come first, because answers on the same topic overlap a lot. The run stops when all of them have been used.
+1. `topics.py` samples an unused prompt from 17 domains (science, technology, mathematics, history, philosophy, economics, psychology, health, culture, practical, environment, politics, law, linguistics, literature, astronomy, data science) and 30 templates, about 24,200 prompts. `tasks.py` adds about 1,090 prompts for coding, databases, debugging, maths, writing, rewriting, creative writing, advice, planning and decisions. Topics used least so far come first, because answers on the same topic overlap a lot. The run stops when all of them have been used.
 2. `generator.py` calls Gemma 4 31B through Hugging Face's inference router, with retries and exponential backoff. `VAGUE_SHARE` of the pairs get a vague, length-matched rejected answer; the others get a terse one, which is generated first because it is cheap and often too short to use.
 3. Pairs are discarded if the chosen answer is shorter than `MIN_CHOSEN_LENGTH`, the rejected one is shorter than `MIN_REJECTED_LENGTH`, either one hit its token cap (so it stops mid-sentence), a vague answer is less than half or more than twice as long as the chosen one, a maths answer is wrong, or the two are identical. If only the vague answer fails, a terse one replaces it, so the chosen answer is not wasted. Titles and divider lines are removed and heading levels aligned, because they would give the rejected side away.
 4. Accepted pairs are appended to `data/pending.jsonl`. Every `UPLOAD_EVERY` pairs, `uploader.py` merges them into `data/dataset.parquet` and uploads it with the dataset card. If an upload fails, the pairs stay on disk and it is retried after five minutes.
@@ -101,7 +101,7 @@ python compare.py             # one prompt per topic
 python compare.py --upload    # also publish the table
 ```
 
-This asks the models listed in `compare.py` the same prompts, with one prompt per topic, and reuses the dataset's own answers. All models also answer 88 maths problems whose results are known, so correctness is checked without paying for a judge model. Finished answers are never paid for twice, and `MAX_SPEND_USD` applies.
+This asks the models listed in `compare.py` the same prompts, with one prompt per topic, and reuses the dataset's own answers. All models also answer 128 maths problems whose results are known, so correctness is checked without paying for a judge model. Finished answers are never paid for twice, and `MAX_SPEND_USD` applies.
 
 ## Repairing old pairs
 

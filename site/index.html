@@ -84,9 +84,9 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 <main class="wrap">
 <section style="border-top:0;padding-top:0">
   <div class="stats">
-    <div class="stat"><b>4,462</b><span>preference pairs</span></div>
+    <div class="stat"><b>5,222</b><span>preference pairs</span></div>
     <div class="stat"><b>75%</b><span>of rejected answers are about as long as the good one</span></div>
-    <div class="stat"><b>22</b><span>domains</span></div>
+    <div class="stat"><b>27</b><span>domains</span></div>
     <div class="stat"><b>962</b><span>prompts answered by four models</span></div>
   </div>
   <p class="note">Snapshot from 2026-12-25. The Hub dataset is the source of truth for current size.</p>
@@ -96,7 +96,7 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
   <h2>How it works</h2>
   <p class="sub">A loop that generates, filters, batches and uploads. No human annotation.</p>
   <ol class="steps">
-    <li><b>Sample a prompt.</b> <code>topics.py</code> picks a domain, a topic (about 50 per domain) and one of 30 prompt templates, e.g. “What is {topic} and why does it matter?” <code>tasks.py</code> adds coding, maths, writing, advice and planning prompts. The least-used topics come first.</li>
+    <li><b>Sample a prompt.</b> <code>topics.py</code> picks a domain, a topic (about 50 per domain) and one of 30 prompt templates, e.g. “What is {topic} and why does it matter?” <code>tasks.py</code> adds coding, maths, writing, advice and other practical prompts. The least-used topics come first.</li>
     <li><b>Generate twice.</b> <code>generator.py</code> calls Gemma 4 31B through the HF Inference API: once as a thorough expert (<em>chosen</em>, up to 2,048 tokens), once badly on purpose (<em>rejected</em>). About 75% of rejected answers are vague but as long as the good one; the rest are terse. Retries use exponential backoff.</li>
     <li><b>Filter.</b> Pairs are dropped if the chosen answer is under 200 characters, the rejected under 30, either was cut off by its token cap, or both are identical. Prompts already in the dataset are skipped.</li>
     <li><b>Batch and upload.</b> Accepted pairs go to <code>data/pending.jsonl</code>. Every 50 pairs <code>uploader.py</code> merges them into a Parquet file and pushes it to the Hub.</li>
@@ -214,7 +214,7 @@ const EX = [
   "rejected": "**Self-Determination Theory** represents a multifaceted approach to understanding the internal mechanisms of human behavior. It is a systemic perspective that looks at how individuals interact with their surroundings to achieve a certain state of being. When one examines the overarching nature of this theory, it becomes evident that the core focus is on the drive that pushes a person forward in various contexts of life. This drive is not merely a simple reaction but is instead a complex interplay of various factors that contribute to the overall experience of the individual.\n\n### The Theoretical Underpinnings of Motivation\n\nAt its heart, the theory deals with the concept of motivation. …"
  }
 ];
-const DOMAINS = ["science","technology","mathematics","history","philosophy","economics","psychology","health","culture","practical","environment","politics","law","linguistics","literature","astronomy","data science","coding","maths problems","writing","advice","planning"];
+const DOMAINS = ["science","technology","mathematics","history","philosophy","economics","psychology","health","culture","practical","environment","politics","law","linguistics","literature","astronomy","data science","coding","databases","debugging","maths problems","writing","rewriting","creative writing","advice","planning","decisions"];
 document.getElementById("domains").innerHTML = DOMAINS.map(d => `<span>${d}</span>`).join("");
 const tabs = document.getElementById("tabs");
 function show(i){

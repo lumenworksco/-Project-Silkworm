@@ -3,6 +3,7 @@
 TASKS maps category -> topic -> prompts. ANSWERS holds the numeric result of every
 maths prompt, computed here, so answers can be checked without a judge model.
 """
+import itertools
 import math
 import re
 
@@ -438,6 +439,29 @@ def _expand(items: dict[str, str], forms: list[str]) -> dict[str, list[str]]:
     return {topic: [form.replace("{x}", x) for form in forms] for topic, x in items.items()}
 
 
+def _count_divisors(n: int) -> int:
+    count, p = 1, 2
+    while n > 1:
+        power = 0
+        while n % p == 0:
+            n //= p
+            power += 1
+        count *= power + 1
+        p += 1
+    return count
+
+
+def _grid_paths(width: int, height: int, blocked: tuple[int, int]) -> int:
+    paths = {(0, 0): 1}
+    for x in range(width + 1):
+        for y in range(height + 1):
+            if (x, y) == blocked:
+                paths[x, y] = 0
+            elif (x, y) != (0, 0):
+                paths[x, y] = paths.get((x - 1, y), 0) + paths.get((x, y - 1), 0)
+    return paths[width, height]
+
+
 def _maths() -> dict[str, dict[str, float]]:
     """topic -> prompt -> correct answer."""
     tasks = {
@@ -455,7 +479,7 @@ def _maths() -> dict[str, dict[str, float]]:
         "discounts and tax": {
             f"A jacket costs ${p}. It is discounted by {d}%, and then {t}% sales tax is added. What do I pay? "
             "Show the steps and round to the cent.": round(p * (100 - d) * (100 + t) / 10000, 2)
-            for p, d, t in [(180, 35, 8), (249, 20, 6), (96, 15, 9), (320, 45, 7), (75, 30, 5), (139, 25, 8), (560, 15, 6), (418, 40, 9)]
+            for p, d, t in [(180, 35, 8), (249, 20, 6), (96, 15, 9), (320, 45, 7), (85, 30, 6), (139, 25, 8), (560, 15, 6), (418, 40, 9)]
         },
         "arrangements of letters": {
             f"In how many different ways can the letters of the word {w} be arranged? Explain why.":
@@ -554,6 +578,61 @@ def _maths() -> dict[str, dict[str, float]]:
             f"A round table has a circumference of {c} cm. What is its area in square meters? "
             "Show the steps and round to two decimals.": round((c / 100) ** 2 / (4 * math.pi), 2)
             for c in [380, 455, 290, 512, 340, 420]
+        },
+        # Harder problems, mostly counted directly by code instead of with a formula.
+        "digit sums": {
+            f"How many whole numbers from 1 to {n:,} have digits that add up to {d}? Explain your method.":
+            sum(sum(map(int, str(k))) == d for k in range(1, n + 1))
+            for n, d in [(9999, 15), (99999, 11), (5000, 13), (30000, 19)]
+        },
+        "strings without a run": {
+            f"How many strings of {n} zeros and ones never contain three ones in a row? Derive a recurrence.":
+            sum("111" not in f"{k:0{n}b}" for k in range(2 ** n))
+            for n in [10, 12, 13, 11]
+        },
+        "sums of dice": {
+            f"I roll {n} fair dice. What is the probability that they add up to exactly {t}, as a percentage with two decimals? "
+            "Show how you count the outcomes.":
+            round(100 * sum(sum(roll) == t for roll in itertools.product(range(1, 7), repeat=n)) / 6 ** n, 2)
+            for n, t in [(4, 17), (5, 21), (4, 11), (5, 13)]
+        },
+        "collecting all types": {
+            f"Each cereal box holds one of {n} toys at random, all equally likely. How many boxes do I need on average "
+            "to collect every toy? Explain why, and round to two decimals.": round(sum(n / k for k in range(1, n + 1)), 2)
+            for n in [7, 9, 13, 11]
+        },
+        "bounded sums": {
+            f"How many solutions does x + y + z = {n} have in whole numbers from 0 to {m}? Show your reasoning.":
+            sum(0 <= n - x - y <= m for x in range(m + 1) for y in range(m + 1))
+            for n, m in [(23, 11), (31, 14), (19, 9), (37, 16)]
+        },
+        "clocks and remainders": {
+            f"What is the smallest positive whole number that leaves remainder {a} when divided by {p}, {b} when divided by {q} "
+            f"and {c} when divided by {r}? Show each step.":
+            next(k for k in itertools.count(1) if (k % p, k % q, k % r) == (a, b, c))
+            for (a, p), (b, q), (c, r) in [((5, 7), (8, 11), (4, 13)), ((3, 8), (7, 9), (12, 17)),
+                                           ((6, 11), (2, 15), (9, 19)), ((4, 9), (10, 13), (13, 16))]
+        },
+        "divisors of factorials": {
+            f"How many positive divisors does {n}! have? Explain how you find them without computing the factorial.":
+            _count_divisors(math.factorial(n))
+            for n in [12, 15, 17, 20]
+        },
+        "blocked grid paths": {
+            f"A robot walks from the top-left to the bottom-right corner of a grid, {w} steps right and {h} steps down in any "
+            f"order. How many routes avoid the crossing that is {x} right and {y} down from the start? Explain your method.":
+            _grid_paths(w, h, (x, y))
+            for w, h, x, y in [(8, 6, 3, 4), (9, 7, 5, 2), (7, 7, 4, 3), (10, 5, 6, 3)]
+        },
+        "last digits of powers": {
+            f"What are the last three digits of {a} to the power of {e}? Show how to find them by hand.": pow(a, e, 1000)
+            for a, e in [(7, 222), (13, 145), (3, 518), (17, 93)]
+        },
+        "seating with a condition": {
+            f"In how many ways can {n} people sit in a row if Ann and Ben must not sit next to each other and Carl must not "
+            "sit at either end? Explain your reasoning.":
+            sum(abs(p.index(0) - p.index(1)) > 1 and p[0] != 2 != p[-1] for p in itertools.permutations(range(n)))
+            for n in [6, 7, 8, 5]
         },
     }
     return tasks
