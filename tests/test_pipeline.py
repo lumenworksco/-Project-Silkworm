@@ -5,10 +5,12 @@ import pandas as pd
 import pytest
 
 import audit
+import compare
 import config
 import generator
 import main
 import repair
+import tasks
 import topics
 import uploader
 
@@ -24,10 +26,13 @@ def isolated(tmp_path, monkeypatch):
         "PENDING_PATH": "pending.jsonl", "BAD_LINES_PATH": "pending.bad.jsonl",
         "LOCAL_DATA_PATH": "dataset.parquet", "STATS_PATH": "stats.json", "LOCK_PATH": ".lock",
         "ARCHIVE_PATH": "archive/superseded.parquet",
+        "COMPARISON_PATH": "comparison/answers.parquet",
     }.items():
         monkeypatch.setattr(uploader, name, tmp_path / filename)
     for name in ("LOCAL_DATA_PATH", "ARCHIVE_PATH"):
         monkeypatch.setattr(repair, name, getattr(uploader, name))
+    for name in ("LOCAL_DATA_PATH", "COMPARISON_PATH"):
+        monkeypatch.setattr(compare, name, getattr(uploader, name))
     monkeypatch.setattr(repair, "REPAIRS_PATH", tmp_path / "repairs.jsonl")
     monkeypatch.setattr(generator, "spend", generator.Spend())
     monkeypatch.setattr(uploader, "api", SimpleNamespace(create_commit=lambda **kw: None))
@@ -39,11 +44,9 @@ def isolated(tmp_path, monkeypatch):
 # --- topics ---
 
 def test_sample_prompt_contains_topic():
-    all_topics = {t for ts in topics.TOPICS.values() for t in ts}
     for _ in range(50):
         topic, prompt = topics.sample_prompt()
-        assert topic in all_topics
-        assert topic in prompt
+        assert prompt in topics.CATALOG[topic][1]
 
 
 def test_templates_format_cleanly():
@@ -55,14 +58,35 @@ def test_templates_format_cleanly():
 def test_sample_prompt_only_returns_unseen():
     prompts = topics.all_prompts()
     last = next(iter(prompts))
-    assert topics.sample_prompt(prompts - {last})[1] == last
-    assert topics.sample_prompt(prompts) is None
+    assert topics.sample_prompt({}, prompts - {last})[1] == last
+    assert topics.sample_prompt({}, prompts) is None
 
 
 def test_sampling_prefers_least_used_topics(monkeypatch):
-    monkeypatch.setattr(topics, "TOPICS", {"x": ["gravity", "inertia"]})
-    seen = set(topics.prompts_for("gravity")[:3])
-    assert topics.sample_prompt(seen)[0] == "inertia"
+    monkeypatch.setattr(topics, "CATALOG", {t: ("x", topics.prompts_for(t)) for t in ("gravity", "inertia")})
+    assert topics.sample_prompt({"gravity": 3})[0] == "inertia"
+
+
+def test_task_prompts_are_unique_and_filled_in():
+    prompts = [p for ts in tasks.TASKS.values() for ps in ts.values() for p in ps]
+    assert len(prompts) == len(set(prompts))
+    assert not [p for p in prompts if "{" in p]
+    assert set(prompts) <= topics.all_prompts()
+
+
+def test_maths_prompts_do_not_contain_their_answer():
+    assert not [prompt for prompt in tasks.ANSWERS if tasks.is_correct(prompt, prompt)]
+
+
+def test_maths_answers_are_checked(monkeypatch):
+    prompt = next(p for p, a in tasks.ANSWERS.items() if a == 2433.31)  # 2000 * 1.04 ** 5
+    assert tasks.is_correct(prompt, "You end up with **$2,433.31**.")
+    assert tasks.is_correct(prompt, r"$2{,}433.31$")
+    assert tasks.is_correct(prompt, "You end up with $2,400.") is False
+    assert tasks.is_correct("Explain gravity to me.", "42") is None
+    _fake_client(monkeypatch, (GOOD, "stop"))
+    with pytest.raises(generator.PairRejected, match="wrong maths"):
+        generator.generate_chosen(prompt)
 
 
 @pytest.mark.parametrize("topic, singular", [
@@ -162,6 +186,13 @@ def test_strip_title(text, expected):
 def test_retries_then_succeeds(monkeypatch):
     _fake_client(monkeypatch, _http_error(503), ("", "stop"), (TERSE, "stop"), (GOOD, "stop"))
     assert generator.generate_responses("q") == (GOOD, TERSE, "terse")
+
+
+def test_empty_answer_at_the_cap_is_not_paid_for_again(monkeypatch):
+    calls = _fake_client(monkeypatch, ("", "length"))
+    with pytest.raises(generator.PairRejected, match="chosen truncated"):
+        generator.generate_chosen("q")
+    assert len(calls) == 1
 
 
 def test_gives_up_after_retries(monkeypatch):
@@ -349,7 +380,72 @@ def test_repair_resumes_after_interruption(monkeypatch):
 def test_repair_stops_on_fatal_error(monkeypatch):
     uploader.write_parquet(pd.DataFrame([ROW]), uploader.LOCAL_DATA_PATH)
     monkeypatch.setattr(generator, "generate_chosen", _raiser(generator.FatalAPIError("no credits")))
+    monkeypatch.setattr(repair, "VAGUE_SHARE", 1)
     assert repair.generate(workers=1) == "no credits"
+
+
+# --- compare ---
+
+def _comparison_setup(monkeypatch, request):
+    prompts = [topics.CATALOG[t][1][0] for t in ("black holes", "binary search")]
+    uploader.write_parquet(pd.DataFrame([
+        {**ROW, "prompt": p, "topic": t, "chosen": "from dataset", "model": "base"}
+        for p, t in zip(prompts, ("black holes", "binary search"))
+    ]), uploader.LOCAL_DATA_PATH)
+    monkeypatch.setattr(compare, "maths_prompts", lambda: [])
+    monkeypatch.setattr(compare, "MODELS", {"m1": {}, "m2": {}})
+    monkeypatch.setattr(generator, "make_client", lambda model: model)
+    monkeypatch.setattr(generator, "request", request)
+
+
+def _reply(cost=0.1):
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="hi"), finish_reason="stop")],
+        usage=SimpleNamespace(cost=cost, completion_tokens=5))
+
+
+def test_compare_collects_every_model_once(monkeypatch):
+    asked = []
+    _comparison_setup(monkeypatch, lambda s, p, n, api, **o: asked.append((api, p)) or _reply())
+    assert compare.collect(None, 2) == ""
+    assert compare.load().groupby("model").size().to_dict() == {"base": 2, "m1": 2, "m2": 2}
+    assert compare.load()["category"].notna().all()
+    compare.collect(None, 2)
+    assert len(asked) == 4  # nothing is paid for twice
+    compare.report()
+
+
+def test_compare_keeps_paid_answers_when_the_cap_is_reached(monkeypatch):
+    def request(*args, **options):
+        generator.spend.add(_reply())
+        return _reply()
+    _comparison_setup(monkeypatch, request)
+    monkeypatch.setattr(compare, "MAX_SPEND_USD", 0.05)
+    assert "MAX_SPEND_USD" in compare.collect(None, 1)
+    paid = compare.load()["cost_usd"].notna().sum()
+    assert paid == round(generator.spend.usd / 0.1)
+
+
+def test_card_lists_comparison_only_when_it_exists(monkeypatch):
+    sent = []
+    monkeypatch.setattr(uploader.api, "create_commit", lambda **kw: sent.append(
+        {o.path_in_repo: o.path_or_fileobj for o in kw["operations"]}))
+    uploader.write_parquet(pd.DataFrame([ROW]), uploader.LOCAL_DATA_PATH)
+    uploader.publish("a")
+    uploader.write_parquet(pd.DataFrame([ROW]), uploader.COMPARISON_PATH)
+    uploader.publish("b")
+    assert b"config_name: comparison" not in sent[0]["README.md"]
+    assert b"config_name: comparison" in sent[1]["README.md"]
+    assert "comparison/answers.parquet" in sent[1]
+
+
+def test_compare_asks_every_model_the_maths_prompts(monkeypatch):
+    _comparison_setup(monkeypatch, lambda *a, **o: _reply())
+    monkeypatch.setattr(compare, "maths_prompts", lambda: [(next(iter(tasks.ANSWERS)), "remainders")])
+    compare.collect(0, 1)
+    table = compare.load()
+    assert set(table["model"]) == {config.HF_MODEL, "m1", "m2"}
+    assert not table["correct"].any()
 
 
 # --- audit ---

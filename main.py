@@ -13,9 +13,9 @@ from rich.text import Text
 import generator
 from config import HF_MODEL, MAX_SPEND_USD, REQUEST_DELAY, UPLOAD_EVERY, VAGUE_SHARE, config_problems
 from generator import APIError, FatalAPIError, PairRejected, generate_responses
-from topics import all_prompts, sample_prompt
+from topics import CATALOG, all_prompts, sample_prompt
 from uploader import (
-    acquire_lock, count_pending, load_seen_prompts, load_stats,
+    acquire_lock, count_pending, load_seen_prompts, load_topic_use, load_stats,
     save_example, save_stats, upload_to_hub,
 )
 
@@ -36,6 +36,7 @@ class Pipeline:
         self.running = True
         self.stats = load_stats()
         self.seen = load_seen_prompts()
+        self.topic_use = load_topic_use()
         self.prompts = all_prompts()
         self.pending = count_pending()  # accepted but not yet uploaded
         self.next_upload_try = 0.0
@@ -117,7 +118,7 @@ class Pipeline:
         """Generate one pair, and upload if a batch is due."""
         if MAX_SPEND_USD and generator.spend.usd >= MAX_SPEND_USD:
             raise FatalAPIError(f"MAX_SPEND_USD reached (${MAX_SPEND_USD:g})")
-        sample = sample_prompt(self.seen)
+        sample = sample_prompt(self.topic_use, self.seen)
         if sample is None:
             self.set_status("Every prompt has been used. Add topics or templates to continue.")
             self.running = False
@@ -148,11 +149,13 @@ class Pipeline:
             "chosen": chosen,
             "rejected": rejected,
             "topic": self.topic,
+            "category": CATALOG[self.topic][0],
             "rejected_type": style,
             "model": HF_MODEL,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
         self.seen.add(prompt)
+        self.topic_use[self.topic] += 1
         self.pending += 1
         self.session_accepted += 1
         self.stats["total_generated"] = self.stats.get("total_generated", 0) + 1

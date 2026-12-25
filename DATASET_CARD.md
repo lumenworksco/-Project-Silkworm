@@ -22,7 +22,7 @@ size_categories:
 
 # Project Silkworm
 
-A continuously growing DPO (Direct Preference Optimization) preference dataset spanning 17 knowledge domains. Generated automatically using the HuggingFace Serverless Inference API and uploaded incrementally — the dataset grows larger every day.
+A continuously growing DPO (Direct Preference Optimization) preference dataset spanning 22 domains. Generated automatically using the HuggingFace Serverless Inference API and uploaded incrementally — the dataset grows larger every day.
 
 ## Dataset Description
 
@@ -41,6 +41,7 @@ This natural quality contrast makes the dataset well-suited for DPO fine-tuning 
 | `prompt` | string | The instruction or question posed to the model |
 | `chosen` | string | The preferred, high-quality response |
 | `rejected` | string | The dispreferred, low-quality response |
+| `category` | string | One of the 22 domains below |
 | `rejected_type` | string | How the rejected response is bad: `vague` or `terse` |
 | `topic` | string | The subject area (e.g. "quantum entanglement", "Stoicism") |
 | `model` | string | The model that wrote both responses |
@@ -48,12 +49,25 @@ This natural quality contrast makes the dataset well-suited for DPO fine-tuning 
 
 ## Domains
 
-Prompts are sampled uniformly across 17 categories:
+Prompts are sampled across 22 categories, least-used topics first:
 
 - Science, Technology, Mathematics, History, Philosophy
 - Economics, Psychology, Health, Culture, Practical
 - Environment, Politics, Law, Linguistics, Literature
 - Astronomy, Data Science
+- Coding, Maths Problems, Writing, Advice, Planning
+
+The first 17 domains ask for explanations. Coding, maths problems, writing, advice and planning ask the model to do something.
+
+## Model Comparison
+
+The `comparison` config holds answers to the same prompts from several models, one row per answer:
+
+```python
+load_dataset("iPwnds/Project-Silkworm", "comparison", split="train")
+```
+
+`finished` is false if the answer hit the 5,000-token cap. `correct` is set only for the 40 maths problems, and is true if the known result appears in the answer. `cost_usd` and `seconds` are empty for answers reused from earlier runs. Some prompts do not have an answer from every model.
 
 ## Generation
 
@@ -66,7 +80,7 @@ Prompts are sampled uniformly across 17 categories:
 ## Known Issues
 
 - **Length signal in terse pairs.** The chosen answer is always much longer in `terse` pairs. Filter on `rejected_type == "vague"` to avoid it.
-- **Artificial flaws.** Rejected answers are bad on purpose and do not show the subtler mistakes models make naturally. Vague ones also have a recognizable style: 64% contain "multifaceted", against 1% of chosen answers, so a model can partly learn to avoid that wording instead of learning substance.
+- **Artificial flaws.** Rejected answers are bad on purpose and do not show the subtler mistakes models make naturally. Vague ones also have a recognizable style: in the first 4,127 pairs, 63% contain "multifaceted", against 1% of chosen answers, so a model can partly learn to avoid that wording instead of learning substance.
 - **Not fact-checked.** `chosen` means "answered under the expert prompt", not "verified correct".
 
 ## Intended Use
