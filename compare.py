@@ -7,7 +7,7 @@
 
 Prompts come from the dataset, whose chosen answers are reused as the first model's
 answers. The maths prompts are the exception: the dataset only keeps correct answers
-to those, so every model answers all of them afresh, which makes the scores fair. Finished work is never paid for twice, so it can be interrupted and rerun.
+to those, so every model answers the first four of each kind afresh, which makes the scores fair. Finished work is never paid for twice, so it can be interrupted and rerun.
 """
 import argparse
 import random
@@ -55,7 +55,8 @@ def pick_prompts(dataset: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
 
 
 def maths_prompts() -> list[tuple[str, str]]:
-    return [(prompt, topic) for topic, (_, prompts) in CATALOG.items() for prompt in prompts if prompt in ANSWERS]
+    return [(prompt, topic) for topic, (_, prompts) in CATALOG.items()
+            for prompt in prompts[:4] if prompt in ANSWERS]
 
 
 def ask(model: str, prompt: str, topic: str) -> dict:
@@ -85,7 +86,7 @@ def collect(limit: int | None, workers: int, per_category: bool = False) -> str:
     jobs += [(m, prompt, topic) for prompt, topic in maths_prompts() for m in dict.fromkeys([HF_MODEL, *MODELS])]
     jobs = [job for job in jobs if (job[1], job[0]) not in done]
     random.shuffle(jobs)
-    print(f"{len(picked)} prompts plus {len(ANSWERS)} maths problems, {len(jobs)} answers to generate", flush=True)
+    print(f"{len(picked)} prompts plus {len(maths_prompts())} maths problems, {len(jobs)} answers to generate", flush=True)
 
     def save():
         records = table.to_dict("records") + rows
