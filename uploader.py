@@ -1,5 +1,6 @@
 import json
 import os
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,7 +16,7 @@ except ImportError:  # Windows
 from config import (
     HF_TOKEN, HF_DATASET_REPO,
     LOCAL_DATA_PATH, PENDING_PATH, BAD_LINES_PATH, STATS_PATH, LOCK_PATH,
-    ARCHIVE_PATH, CARD_PATH,
+    ARCHIVE_PATH, CARD_PATH, COMPARISON_PATH,
 )
 
 disable_progress_bars()  # they would garble the live dashboard
@@ -97,6 +98,14 @@ def load_seen_prompts() -> set[str]:
     return seen
 
 
+def load_topic_use() -> Counter:
+    """Count the pairs per topic, including pending ones."""
+    use = Counter(row.get("topic") for row in _read_pending()[0])
+    if LOCAL_DATA_PATH.exists():
+        use.update(pd.read_parquet(LOCAL_DATA_PATH, columns=["topic"])["topic"])
+    return use
+
+
 def save_example(example: dict) -> None:
     PENDING_PATH.parent.mkdir(exist_ok=True)
     with open(PENDING_PATH, "a", encoding="utf-8") as f:
@@ -131,10 +140,22 @@ def consolidate() -> int:
     return added
 
 
+COMPARISON_CONFIG = """  - config_name: comparison
+    data_files:
+      - split: train
+        path: comparison/answers.parquet
+"""
+
+
 def publish(message: str) -> None:
     """Push the dataset, its card and the archive to the Hub in one commit."""
     card = CARD_PATH.read_text(encoding="utf-8").replace("iPwnds/Project-Silkworm", HF_DATASET_REPO)
     files = {"data/dataset.parquet": str(LOCAL_DATA_PATH), "README.md": card.encode()}
+    if COMPARISON_PATH.exists():
+        # Only listed once the file exists; the Hub rejects configs without data.
+        card = card.replace("size_categories:", COMPARISON_CONFIG + "size_categories:", 1)
+        files["README.md"] = card.encode()
+        files["comparison/answers.parquet"] = str(COMPARISON_PATH)
     if ARCHIVE_PATH.exists():
         files["archive/superseded.parquet"] = str(ARCHIVE_PATH)
     api.create_commit(

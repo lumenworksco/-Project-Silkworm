@@ -10,9 +10,16 @@ from config import (
     MIN_CHOSEN_LENGTH, MIN_REJECTED_LENGTH,
     MAX_CHOSEN_TOKENS, MAX_REJECTED_TOKENS, REQUEST_TIMEOUT,
 )
+from tasks import is_correct
 
-_model = f"{HF_MODEL}:{HF_ROUTING}" if HF_ROUTING and ":" not in HF_MODEL else HF_MODEL
-client = InferenceClient(model=_model, token=HF_TOKEN, timeout=REQUEST_TIMEOUT)
+
+def make_client(model: str) -> InferenceClient:
+    if HF_ROUTING and ":" not in model:
+        model = f"{model}:{HF_ROUTING}"
+    return InferenceClient(model=model, token=HF_TOKEN, timeout=REQUEST_TIMEOUT)
+
+
+client = make_client(HF_MODEL)
 
 _MAX_RETRIES = 3
 
@@ -53,33 +60,40 @@ class FatalAPIError(Exception):
     """The API will keep failing until the user changes something."""
 
 
-def _chat(system: str, prompt: str, max_tokens: int) -> tuple[str, bool]:
-    """Return (text, truncated), where truncated means the token cap was hit."""
+def request(system: str, prompt: str, max_tokens: int, api=None, **options):
+    """Return the raw response, retrying transient failures."""
     error = "empty response"
     for attempt in range(_MAX_RETRIES):
         if attempt:
             time.sleep(2 ** attempt)
         try:
-            response = client.chat_completion(
+            response = (api or client).chat_completion(
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
                 ],
                 max_tokens=max_tokens,
                 temperature=0.7,
+                **options,
             )
             spend.add(response)
-            choice = response.choices[0]
         except Exception as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
             if status in _FATAL_STATUS:
                 raise FatalAPIError(_FATAL_STATUS[status]) from e
             error = f"{type(e).__name__} (HTTP {status})" if status else type(e).__name__
             continue
-        text = (choice.message.content or "").strip()
-        if text:
-            return text, choice.finish_reason == "length"
+        choice = response.choices[0]
+        # An empty answer that hit the cap would do so again, and cost the same again.
+        if (choice.message.content or "").strip() or choice.finish_reason == "length":
+            return response
     raise APIError(error)
+
+
+def _chat(system: str, prompt: str, max_tokens: int) -> tuple[str, bool]:
+    """Return (text, truncated), where truncated means the token cap was hit."""
+    choice = request(system, prompt, max_tokens).choices[0]
+    return (choice.message.content or "").strip(), choice.finish_reason == "length"
 
 
 def normalize_markdown(text: str) -> str:
@@ -112,6 +126,8 @@ def generate_chosen(prompt: str) -> str:
         raise PairRejected("chosen truncated")
     if len(text) < MIN_CHOSEN_LENGTH:
         raise PairRejected("chosen too short")
+    if is_correct(prompt, text) is False:
+        raise PairRejected("wrong maths answer")
     return normalize_markdown(text)
 
 

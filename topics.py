@@ -1,7 +1,9 @@
 import random
 import re
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
+
+from tasks import TASKS
 
 TOPICS = {
     "science": [
@@ -433,22 +435,38 @@ def prompts_for(topic: str) -> list[str]:
     ]
 
 
+def _build_catalog() -> dict[str, tuple[str, list[str]]]:
+    catalog = {}
+    for category, topics in TOPICS.items():
+        for topic in topics:
+            catalog.setdefault(topic, (category, prompts_for(topic)))
+    for category, tasks in TASKS.items():
+        for topic, prompts in tasks.items():
+            # Some task names, such as "compound interest", are also topics.
+            name = topic if topic not in catalog else f"{topic} ({category})"
+            catalog[name] = (category, prompts)
+    return catalog
+
+
+CATALOG = _build_catalog()  # topic -> (category, prompts)
+
+
 def all_prompts() -> set[str]:
-    return {prompt for topics in TOPICS.values() for topic in topics for prompt in prompts_for(topic)}
+    return {prompt for _, prompts in CATALOG.values() for prompt in prompts}
 
 
-def sample_prompt(seen: Collection[str] = frozenset()) -> tuple[str, str] | None:
+def sample_prompt(use: Mapping[str, int] = {}, seen: Collection[str] = frozenset()) -> tuple[str, str] | None:
     """Pick a random unseen (topic, prompt) from the topics used least so far.
 
-    Answers about the same topic overlap a lot, so spreading prompts evenly gives
-    more new content for the same money. Returns None once every prompt is used.
+    `use` counts the pairs per topic. Answers about the same topic overlap a lot, so
+    spreading prompts evenly gives more new content for the same money. Returns None
+    once every prompt is used.
     """
     by_use = defaultdict(list)
-    for topic in {topic for topics in TOPICS.values() for topic in topics}:
-        every = [template.format(topic=topic) for template in PROMPT_TEMPLATES]
-        unseen = [prompt for prompt in prompts_for(topic) if prompt not in seen]
+    for topic, (_, prompts) in CATALOG.items():
+        unseen = [prompt for prompt in prompts if prompt not in seen]
         if unseen:
-            by_use[sum(prompt in seen for prompt in every)].append((topic, unseen))
+            by_use[use.get(topic, 0)].append((topic, unseen))
     if not by_use:
         return None
     topic, unseen = random.choice(by_use[min(by_use)])

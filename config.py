@@ -33,6 +33,7 @@ BAD_LINES_PATH = DATA_DIR / "pending.bad.jsonl"
 LOCK_PATH = DATA_DIR / ".lock"
 REPAIRS_PATH = DATA_DIR / "repairs.jsonl"
 ARCHIVE_PATH = DATA_DIR / "archive" / "superseded.parquet"
+COMPARISON_PATH = DATA_DIR / "comparison" / "answers.parquet"
 CARD_PATH = Path(__file__).parent / "DATASET_CARD.md"
 
 HELPFUL_SYSTEM = (
@@ -50,7 +51,8 @@ VAGUE_SYSTEM = (
     "the question. Avoid false claims. Never admit that you know little. "
     # Expert answers are always formatted, so plain prose would give these away.
     "Structure the answer with Markdown headings, bold text and bulleted or numbered lists, "
-    "but start with a sentence, not a title. Use plain, everyday wording."
+    "but start with a sentence about the topic itself, not a title and not a stock phrase "
+    "such as 'It is important'. Use plain, everyday wording."
 )
 
 
