@@ -29,6 +29,8 @@ MODELS = {
     "meta-llama/Llama-3.1-8B-Instruct": {},
     "openai/gpt-oss-20b": {"extra_body": {"reasoning_effort": "low"}},
     "deepseek-ai/DeepSeek-V4.1-Flash-1214": {"extra_body": {"reasoning_effort": "low"}},
+    "mistralai/NemoChonk-Nano-95B-A7B-Preview": {"extra_body": {"reasoning_effort": "low"}},
+    "zai-org/GLM-5.3": {"extra_body": {"reasoning_effort": "low"}},
 }
 COLUMNS = ["prompt", "topic", "category", "model", "response", "finished", "correct",
            "completion_tokens", "cost_usd", "seconds"]

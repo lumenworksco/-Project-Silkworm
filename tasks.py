@@ -659,7 +659,8 @@ def is_correct(prompt: str, text: str) -> bool | None:
     """Whether the known answer appears in the text, or None if there is none."""
     if prompt not in ANSWERS:
         return None
-    text = re.sub(r"(?<=\d)(?:,|\{,\}|\\,|\u202f|\u00a0)(?=\d{3})", "", text)
+    # Join digit groups, written as 10,752 or in LaTeX as 10{,}752, 10,\!752 or 10\,752.
+    text = re.sub(r"(?<=\d)(?:\{?,\}?(?:\\!)?|\\[,;: ]|\u202f|\u00a0|\u2009)(?=\d{3}(?!\d))", "", text)
     return any(
         abs(float(number) - ANSWERS[prompt]) < 1e-6
         for number in re.findall(r"\d+(?:\.\d+)?", text)
