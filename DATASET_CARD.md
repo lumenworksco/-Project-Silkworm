@@ -61,11 +61,12 @@ Prompts are sampled uniformly across 17 categories:
 - **Chosen system prompt**: expert assistant, thorough and structured
 - **Rejected system prompts**: a vague, padded answer of matching length, or a brief and superficial one
 - **Quality filter**: pairs where either response is below 200 (chosen) or 30 (rejected) characters or the responses are identical are discarded. Pairs are also discarded if either response hit its token cap, or if a vague response is less than half or more than twice as long as the chosen one
+- **Formatting cleanup**: titles were removed from vague responses, and divider lines and heading levels were made consistent on both sides, because they gave the rejected response away
 
 ## Known Issues
 
 - **Length signal in terse pairs.** The chosen answer is always much longer in `terse` pairs. Filter on `rejected_type == "vague"` to avoid it.
-- **Artificial flaws.** Rejected answers are bad on purpose and do not show the subtler mistakes models make naturally.
+- **Artificial flaws.** Rejected answers are bad on purpose and do not show the subtler mistakes models make naturally. Vague ones also have a recognizable style: 64% contain "multifaceted", against 1% of chosen answers, so a model can partly learn to avoid that wording instead of learning substance.
 - **Not fact-checked.** `chosen` means "answered under the expert prompt", not "verified correct".
 
 ## Intended Use

@@ -36,7 +36,7 @@ class Pipeline:
         self.running = True
         self.stats = load_stats()
         self.seen = load_seen_prompts()
-        self.total_prompts = len(all_prompts())
+        self.prompts = all_prompts()
         self.pending = count_pending()  # accepted but not yet uploaded
         self.next_upload_try = 0.0
         self.upload_error = ""
@@ -72,7 +72,7 @@ class Pipeline:
         table.add_row("Skipped", str(self.stats.get("total_skipped", 0)))
         for reason, count in sorted(reasons.items(), key=lambda r: -r[1]):
             table.add_row("", Text(f"{count} {reason}", style="dim"))
-        table.add_row("Prompts used", f"{len(self.seen)} / {self.total_prompts}")
+        table.add_row("Prompts used", f"{len(self.seen & self.prompts)} / {len(self.prompts)}")
         table.add_row("Pending", f"{self.pending} (uploads every {UPLOAD_EVERY})")
         table.add_row("Uploads", str(self.stats.get("total_uploads", 0)))
         table.add_row("Last upload", self.stats.get("last_upload") or "—")
@@ -127,7 +127,7 @@ class Pipeline:
 
         style = "vague" if random.random() < VAGUE_SHARE else "terse"
         try:
-            chosen, rejected = generate_responses(prompt, style)
+            chosen, rejected, style = generate_responses(prompt, style)
         except PairRejected as e:
             self.api_failures = 0
             self.stats["total_generated"] = self.stats.get("total_generated", 0) + 1

@@ -1,4 +1,6 @@
 import random
+import re
+from collections import defaultdict
 from collections.abc import Collection
 
 TOPICS = {
@@ -413,27 +415,41 @@ PROMPT_TEMPLATES = [
 ]
 
 
-def all_prompts() -> set[str]:
-    return {
+def _is_singular(topic: str) -> bool:
+    """Guess whether "What is <topic>" is grammatical. Errs towards False."""
+    if re.match(r"(how|why|what) ", topic) or re.search(r" (and|vs) ", topic):
+        return False
+    head = re.split(r" (?:in|of|for|on|to|from|with|at|by) ", topic)[0]
+    return not head.endswith("s") or head.endswith(("ics", "ss", "us", "is"))
+
+
+def prompts_for(topic: str) -> list[str]:
+    """All prompts for a topic, leaving out ones like "What is black holes"."""
+    singular = _is_singular(topic)
+    return [
         template.format(topic=topic)
-        for topics in TOPICS.values()
-        for topic in topics
         for template in PROMPT_TEMPLATES
-    }
+        if singular or not re.search(r"\b(is|does) \{topic\}", template)
+    ]
+
+
+def all_prompts() -> set[str]:
+    return {prompt for topics in TOPICS.values() for topic in topics for prompt in prompts_for(topic)}
 
 
 def sample_prompt(seen: Collection[str] = frozenset()) -> tuple[str, str] | None:
-    """Pick a random unseen (topic, prompt), uniform over categories.
+    """Pick a random unseen (topic, prompt) from the topics used least so far.
 
-    Returns None once every prompt has been used.
+    Answers about the same topic overlap a lot, so spreading prompts evenly gives
+    more new content for the same money. Returns None once every prompt is used.
     """
-    for category in random.sample(list(TOPICS), len(TOPICS)):
-        unseen = [
-            (topic, prompt)
-            for topic in TOPICS[category]
-            for template in PROMPT_TEMPLATES
-            if (prompt := template.format(topic=topic)) not in seen
-        ]
+    by_use = defaultdict(list)
+    for topic in {topic for topics in TOPICS.values() for topic in topics}:
+        every = [template.format(topic=topic) for template in PROMPT_TEMPLATES]
+        unseen = [prompt for prompt in prompts_for(topic) if prompt not in seen]
         if unseen:
-            return random.choice(unseen)
-    return None
+            by_use[sum(prompt in seen for prompt in every)].append((topic, unseen))
+    if not by_use:
+        return None
+    topic, unseen = random.choice(by_use[min(by_use)])
+    return topic, random.choice(unseen)

@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 
@@ -81,13 +82,37 @@ def _chat(system: str, prompt: str, max_tokens: int) -> tuple[str, bool]:
     raise APIError(error)
 
 
+def normalize_markdown(text: str) -> str:
+    """Remove divider lines and make the top heading level ###, outside code blocks.
+
+    Expert and vague answers differ in both, which would give the rejected side away.
+    """
+    lines, prose, in_code = text.split("\n"), [], False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith(("```", "~~~")):
+            in_code = not in_code
+        elif not in_code:
+            prose.append(i)
+
+    levels = [len(m[1]) for i in prose if (m := re.match(r"(#{1,6}) ", lines[i]))]
+    shift = 3 - min(levels, default=3)
+    drop = set()
+    for i in prose:
+        # Without a blank line above, dashes turn that line into a heading.
+        if re.fullmatch(r"\s*(-{3,}|\*{3,}|_{3,})\s*", lines[i]) and (i == 0 or not lines[i - 1].strip()):
+            drop.update({i, i + 1} if lines[i + 1:i + 2] == [""] else {i})
+        elif m := re.match(r"(#{1,6}) ", lines[i]):
+            lines[i] = "#" * min(len(m[1]) + shift, 6) + lines[i][len(m[1]):]
+    return "\n".join(line for i, line in enumerate(lines) if i not in drop).strip()
+
+
 def generate_chosen(prompt: str) -> str:
     text, truncated = _chat(HELPFUL_SYSTEM, prompt, MAX_CHOSEN_TOKENS)
     if truncated:
         raise PairRejected("chosen truncated")
     if len(text) < MIN_CHOSEN_LENGTH:
         raise PairRejected("chosen too short")
-    return text
+    return normalize_markdown(text)
 
 
 def generate_terse(prompt: str) -> str:
@@ -99,11 +124,18 @@ def generate_terse(prompt: str) -> str:
     return text
 
 
+def strip_title(text: str) -> str:
+    """Drop leading headings. Vague answers open with one and expert answers rarely
+    do, so keeping them would give the rejected side away."""
+    return re.sub(r"\A(?:\s*(?:#{1,6} .*|-{3,}|\*{3,})(?:\n|\Z))+", "", text).strip()
+
+
 def generate_vague(prompt: str, chosen: str) -> str:
     """Return a hollow answer about as long as the chosen one."""
     # The model lands a few percent short of the word count, so ask for a bit more.
     system = VAGUE_SYSTEM.format(words=round(len(chosen.split()) * 1.05))
     text, truncated = _chat(system, prompt, MAX_CHOSEN_TOKENS)
+    text = normalize_markdown(strip_title(text))
     if truncated:
         raise PairRejected("rejected truncated")
     if not 0.5 <= len(text) / len(chosen) <= 2:
@@ -111,11 +143,18 @@ def generate_vague(prompt: str, chosen: str) -> str:
     return text
 
 
-def generate_responses(prompt: str, style: str = "terse") -> tuple[str, str]:
-    """Return (chosen, rejected), or raise PairRejected / APIError / FatalAPIError."""
+def generate_responses(prompt: str, style: str = "terse") -> tuple[str, str, str]:
+    """Return (chosen, rejected, style), or raise PairRejected / APIError / FatalAPIError.
+
+    The returned style is "terse" when a vague answer was asked for but failed.
+    """
     if style == "vague":
         chosen = generate_chosen(prompt)
-        rejected = generate_vague(prompt, chosen)
+        try:
+            rejected = generate_vague(prompt, chosen)
+        except (PairRejected, APIError):
+            # The long answer is already paid for; a terse one costs almost nothing.
+            style, rejected = "terse", generate_terse(prompt)
     else:
         # The terse answer costs a few tokens and is the one that usually fails
         # the filter, so check it before paying for the long answer.
@@ -123,4 +162,4 @@ def generate_responses(prompt: str, style: str = "terse") -> tuple[str, str]:
         chosen = generate_chosen(prompt)
     if chosen == rejected:
         raise PairRejected("identical")
-    return chosen, rejected
+    return chosen, rejected, style
