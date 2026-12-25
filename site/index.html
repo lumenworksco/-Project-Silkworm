@@ -69,7 +69,7 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 <body>
 <nav><div class="wrap">
   <b>Silkworm</b>
-  <a href="#how">How it works</a><a href="#examples">Examples</a><a href="#use">Use it</a><a href="#run">Run it</a><a href="#limits">Limitations</a>
+  <a href="#how">How it works</a><a href="#examples">Examples</a><a href="#compare">Compare</a><a href="#use">Use it</a><a href="#run">Run it</a><a href="#limits">Limitations</a>
 </div></nav>
 
 <header><div class="wrap">
@@ -84,10 +84,10 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 <main class="wrap">
 <section style="border-top:0;padding-top:0">
   <div class="stats">
-    <div class="stat"><b>4,127</b><span>preference pairs</span></div>
+    <div class="stat"><b>4,462</b><span>preference pairs</span></div>
     <div class="stat"><b>75%</b><span>of rejected answers are about as long as the good one</span></div>
-    <div class="stat"><b>17</b><span>domains in the topic list</span></div>
-    <div class="stat"><b>840</b><span>distinct topics</span></div>
+    <div class="stat"><b>22</b><span>domains</span></div>
+    <div class="stat"><b>962</b><span>prompts answered by four models</span></div>
   </div>
   <p class="note">Snapshot from 2026-12-25. The Hub dataset is the source of truth for current size.</p>
 </section>
@@ -96,7 +96,7 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
   <h2>How it works</h2>
   <p class="sub">A loop that generates, filters, batches and uploads. No human annotation.</p>
   <ol class="steps">
-    <li><b>Sample a prompt.</b> <code>topics.py</code> picks a domain, a topic (about 50 per domain) and one of 30 prompt templates, e.g. “What is {topic} and why does it matter?”</li>
+    <li><b>Sample a prompt.</b> <code>topics.py</code> picks a domain, a topic (about 50 per domain) and one of 30 prompt templates, e.g. “What is {topic} and why does it matter?” <code>tasks.py</code> adds coding, maths, writing, advice and planning prompts. The least-used topics come first.</li>
     <li><b>Generate twice.</b> <code>generator.py</code> calls Gemma 4 31B through the HF Inference API: once as a thorough expert (<em>chosen</em>, up to 2,048 tokens), once badly on purpose (<em>rejected</em>). About 75% of rejected answers are vague but as long as the good one; the rest are terse. Retries use exponential backoff.</li>
     <li><b>Filter.</b> Pairs are dropped if the chosen answer is under 200 characters, the rejected under 30, either was cut off by its token cap, or both are identical. Prompts already in the dataset are skipped.</li>
     <li><b>Batch and upload.</b> Accepted pairs go to <code>data/pending.jsonl</code>. Every 50 pairs <code>uploader.py</code> merges them into a Parquet file and pushes it to the Hub.</li>
@@ -118,14 +118,28 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
   <p class="note">Chosen answers are fluent but not fact-checked. Some contain errors. See limitations below.</p>
 </section>
 
+<section id="compare">
+  <h2>Four models, same prompts</h2>
+  <p class="sub">The <code>comparison</code> config holds 962 prompts, each answered by four models. 40 of them are maths problems with a known result, so they can be checked automatically.</p>
+  <table>
+    <tr><th>Model</th><th>Maths correct</th><th>Median words</th><th>Finished</th></tr>
+    <tr><td>Gemma 4 31B</td><td>40 of 40</td><td>725</td><td>100%</td></tr>
+    <tr><td>DeepSeek V4.1 Flash</td><td>40 of 40</td><td>732</td><td>98%</td></tr>
+    <tr><td>gpt-oss-20b</td><td>35 of 40</td><td>1,089</td><td>100%</td></tr>
+    <tr><td>Llama 3.1 8B</td><td>14 of 40</td><td>523</td><td>100%</td></tr>
+  </table>
+  <p class="note">A small, simple test. It does not measure overall quality.</p>
+<pre><code>load_dataset("iPwnds/Project-Silkworm", "comparison", split="train")</code></pre>
+</section>
+
 <section id="use">
   <h2>Use the dataset</h2>
-  <p class="sub">Columns: <code>prompt</code>, <code>chosen</code>, <code>rejected</code>, <code>topic</code>, <code>rejected_type</code>, <code>model</code>, <code>timestamp</code>. Works with TRL's <code>DPOTrainer</code>.</p>
+  <p class="sub">Columns: <code>prompt</code>, <code>chosen</code>, <code>rejected</code>, <code>topic</code>, <code>category</code>, <code>rejected_type</code>, <code>model</code>, <code>timestamp</code>. Works with TRL's <code>DPOTrainer</code>.</p>
 <pre><code>from datasets import load_dataset
 
 ds = load_dataset("iPwnds/Project-Silkworm", split="train")
 print(ds[0]["prompt"])</code></pre>
-  <p class="note">Licence: CC BY 4.0. The archived originals also fall under the Llama 3.1 Community License. Code is MIT.</p>
+  <p class="note">Licence: CC BY 4.0. The archived originals and the Llama comparison answers also fall under the Llama 3.1 Community License. Code is MIT.</p>
 </section>
 
 <section id="run">
@@ -156,7 +170,7 @@ python main.py</code></pre>
   <h2>Limitations</h2>
   <div class="warn"><b>Synthetic and unverified.</b> “Chosen” means “answered under the expert prompt”, not “correct”. Responses can contain factual errors.</div>
   <div class="warn"><b>Artificial flaws.</b> Rejected answers are bad on purpose and do not show the subtler mistakes models make. In terse pairs the chosen answer is always much longer; filter on <code>rejected_type</code> to avoid that.</div>
-  <div class="warn"><b>One model.</b> Everything comes from a single model and inherits its biases and gaps.</div>
+  <div class="warn"><b>One model.</b> All preference pairs come from a single model and inherits its biases and gaps.</div>
 </section>
 </main>
 
@@ -200,7 +214,7 @@ const EX = [
   "rejected": "**Self-Determination Theory** represents a multifaceted approach to understanding the internal mechanisms of human behavior. It is a systemic perspective that looks at how individuals interact with their surroundings to achieve a certain state of being. When one examines the overarching nature of this theory, it becomes evident that the core focus is on the drive that pushes a person forward in various contexts of life. This drive is not merely a simple reaction but is instead a complex interplay of various factors that contribute to the overall experience of the individual.\n\n### The Theoretical Underpinnings of Motivation\n\nAt its heart, the theory deals with the concept of motivation. …"
  }
 ];
-const DOMAINS = ["science","technology","mathematics","history","philosophy","economics","psychology","health","culture","practical","environment","politics","law","linguistics","literature","astronomy","data science"];
+const DOMAINS = ["science","technology","mathematics","history","philosophy","economics","psychology","health","culture","practical","environment","politics","law","linguistics","literature","astronomy","data science","coding","maths problems","writing","advice","planning"];
 document.getElementById("domains").innerHTML = DOMAINS.map(d => `<span>${d}</span>`).join("");
 const tabs = document.getElementById("tabs");
 function show(i){

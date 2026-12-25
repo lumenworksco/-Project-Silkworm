@@ -7,7 +7,7 @@ For each prompt, the same model answers twice: once as a thorough expert (**chos
 - **Dataset:** [`iPwnds/Project-Silkworm`](https://huggingface.co/datasets/iPwnds/Project-Silkworm) on Hugging Face
 - **Website:** [lumenworksco.github.io/-Project-Silkworm](https://lumenworksco.github.io/-Project-Silkworm/)
 - **Dataset card:** see [`DATASET_CARD.md`](DATASET_CARD.md)
-- **Status on 2026-12-25:** 4,127 pairs across 17 domains
+- **Status on 2026-12-25:** 4,462 pairs across 22 domains, plus 962 prompts answered by four models
 
 ## How it works
 

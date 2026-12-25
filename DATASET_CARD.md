@@ -67,7 +67,18 @@ The `comparison` config holds answers to the same prompts from several models, o
 load_dataset("iPwnds/Project-Silkworm", "comparison", split="train")
 ```
 
-`finished` is false if the answer hit the 5,000-token cap. `correct` is set only for the 40 maths problems, and is true if the known result appears in the answer. `cost_usd` and `seconds` are empty for answers reused from earlier runs. Some prompts do not have an answer from every model.
+`finished` is false if the answer hit the 5,000-token cap. `correct` is set only for the 40 maths problems, and is true if the known result appears in the answer. `cost_usd` and `seconds` are empty for answers reused from earlier runs. A few DeepSeek answers are empty because hidden reasoning used up the cap; these have `finished` set to false.
+
+In December 2026, four models answered the same 962 prompts:
+
+| Model | Maths correct | Median words | Finished |
+|---|---|---|---|
+| `google/gemma-4-31B-it` | 40 of 40 | 725 | 100% |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 40 of 40 | 732 | 98% |
+| `openai/gpt-oss-20b` | 35 of 40 | 1,089 | 100% |
+| `meta-llama/Llama-3.1-8B-Instruct` | 14 of 40 | 523 | 100% |
+
+Word counts and finish rates leave out the maths problems. Many Llama answers were reused from an earlier run that kept only finished answers, so its finish rate is flattering. The maths problems are few and simple, so they do not measure overall quality.
 
 ## Generation
 
@@ -103,4 +114,4 @@ load_dataset("iPwnds/Project-Silkworm", data_files="archive/superseded.parquet",
 
 ## License
 
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The originals in `archive/superseded.parquet` came from Llama 3.1, so the [Llama 3.1 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE) also applies to that file.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The originals in `archive/superseded.parquet` came from Llama 3.1, so the [Llama 3.1 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE) also applies to that file and to the Llama answers in the `comparison` config.
