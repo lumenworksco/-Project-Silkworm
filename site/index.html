@@ -120,15 +120,15 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 
 <section id="compare">
   <h2>Six models, same prompts</h2>
-  <p class="sub">The <code>comparison</code> config holds 7,173 answers from six models to 1,255 prompts. These results use the 939 prompts that all six answered. 76 of them are maths problems with a known result, so they can be checked automatically.</p>
+  <p class="sub">The <code>comparison</code> config holds 7,530 answers: six models, each given the same 1,255 prompts. 128 of them are maths problems with a known result, so they can be checked automatically.</p>
   <table>
     <tr><th>Model</th><th>Maths correct</th><th>Median words</th><th>Finished</th><th>USD per 1,000</th></tr>
-    <tr><td>Gemma 4 31B</td><td>76 of 76</td><td>719</td><td>100%</td><td>$0.12</td></tr>
-    <tr><td>DeepSeek V4.1 Flash</td><td>76 of 76</td><td>709</td><td>96.5%</td><td>$0.24</td></tr>
-    <tr><td>NemoChonk Nano</td><td>76 of 76</td><td>499</td><td>99.1%</td><td>$0.26</td></tr>
-    <tr><td>GLM-5.3</td><td>72 of 76</td><td>480</td><td>100%</td><td>$0.67</td></tr>
-    <tr><td>gpt-oss-20b</td><td>67 of 76</td><td>1,071</td><td>100%</td><td>$0.22</td></tr>
-    <tr><td>Llama 3.1 8B</td><td>27 of 76</td><td>507</td><td>100%</td><td>$0.03</td></tr>
+    <tr><td>NemoChonk Nano</td><td>128 of 128</td><td>490</td><td>98.9%</td><td>$0.26</td></tr>
+    <tr><td>DeepSeek V4.1 Flash</td><td>127 of 128</td><td>713</td><td>95.7%</td><td>$0.24</td></tr>
+    <tr><td>Gemma 4 31B</td><td>125 of 128</td><td>715</td><td>100%</td><td>$0.12</td></tr>
+    <tr><td>GLM-5.3</td><td>118 of 128</td><td>480</td><td>100%</td><td>$0.67</td></tr>
+    <tr><td>gpt-oss-20b</td><td>106 of 128</td><td>1,058</td><td>100%</td><td>$0.21</td></tr>
+    <tr><td>Llama 3.1 8B</td><td>37 of 128</td><td>507</td><td>100%</td><td>$0.03</td></tr>
   </table>
   <p class="note">A small, simple test. It does not measure overall quality.</p>
 <pre><code>load_dataset("iPwnds/Project-Silkworm", "comparison", split="train")</code></pre>

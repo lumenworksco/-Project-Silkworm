@@ -71,16 +71,16 @@ load_dataset("iPwnds/Project-Silkworm", "comparison", split="train")
 
 `finished` is false if the answer hit the 5,000-token cap. `correct` is set only for the maths problems, and is true if the known result appears in the answer. `cost_usd` and `seconds` are empty for answers reused from earlier runs. A few DeepSeek answers are empty because hidden reasoning used up the cap; these have `finished` set to false.
 
-The table holds 7,173 answers to 1,255 prompts from six models. 939 prompts have an answer from all six, and the results below use only those:
+The table holds 7,530 answers: six models, each given the same 1,255 prompts.
 
 | Model | Maths correct | Median words | Finished | USD per 1,000 answers |
 |---|---|---|---|---|
-| `google/gemma-4-31B-it` | 76 of 76 | 719 | 100% | $0.12 |
-| `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 76 of 76 | 709 | 96.5% | $0.24 |
-| `mistralai/NemoChonk-Nano-95B-A7B-Preview` | 76 of 76 | 499 | 99.1% | $0.26 |
-| `zai-org/GLM-5.3` | 72 of 76 | 480 | 100% | $0.67 |
-| `openai/gpt-oss-20b` | 67 of 76 | 1,071 | 100% | $0.22 |
-| `meta-llama/Llama-3.1-8B-Instruct` | 27 of 76 | 507 | 100% | $0.03 |
+| `mistralai/NemoChonk-Nano-95B-A7B-Preview` | 128 of 128 | 490 | 98.9% | $0.26 |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 127 of 128 | 713 | 95.7% | $0.24 |
+| `google/gemma-4-31B-it` | 125 of 128 | 715 | 100% | $0.12 |
+| `zai-org/GLM-5.3` | 118 of 128 | 480 | 100% | $0.67 |
+| `openai/gpt-oss-20b` | 106 of 128 | 1,058 | 100% | $0.21 |
+| `meta-llama/Llama-3.1-8B-Instruct` | 37 of 128 | 507 | 100% | $0.03 |
 
 Word counts and finish rates leave out the maths problems. Costs are from December 2026 with the cheapest provider, over all paid answers. All models except Llama and Gemma were asked to reason only briefly, so they may do better with more reasoning. Many Llama answers were reused from an earlier run that kept only finished answers, which flatters its finish rate. The maths problems are few, so small differences mean little, and they do not measure overall quality.
 
