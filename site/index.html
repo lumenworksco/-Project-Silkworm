@@ -87,7 +87,7 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
     <div class="stat"><b>5,222</b><span>preference pairs</span></div>
     <div class="stat"><b>75%</b><span>of rejected answers are about as long as the good one</span></div>
     <div class="stat"><b>27</b><span>domains</span></div>
-    <div class="stat"><b>962</b><span>prompts answered by four models</span></div>
+    <div class="stat"><b>1,255</b><span>prompts given to six models</span></div>
   </div>
   <p class="note">Snapshot from 2026-12-25. The Hub dataset is the source of truth for current size.</p>
 </section>
@@ -119,14 +119,16 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 </section>
 
 <section id="compare">
-  <h2>Four models, same prompts</h2>
-  <p class="sub">The <code>comparison</code> config holds 962 prompts, each answered by four models. 40 of them are maths problems with a known result, so they can be checked automatically.</p>
+  <h2>Six models, same prompts</h2>
+  <p class="sub">The <code>comparison</code> config holds 7,173 answers from six models to 1,255 prompts. These results use the 939 prompts that all six answered. 76 of them are maths problems with a known result, so they can be checked automatically.</p>
   <table>
-    <tr><th>Model</th><th>Maths correct</th><th>Median words</th><th>Finished</th></tr>
-    <tr><td>Gemma 4 31B</td><td>40 of 40</td><td>725</td><td>100%</td></tr>
-    <tr><td>DeepSeek V4.1 Flash</td><td>40 of 40</td><td>732</td><td>98%</td></tr>
-    <tr><td>gpt-oss-20b</td><td>35 of 40</td><td>1,089</td><td>100%</td></tr>
-    <tr><td>Llama 3.1 8B</td><td>14 of 40</td><td>523</td><td>100%</td></tr>
+    <tr><th>Model</th><th>Maths correct</th><th>Median words</th><th>Finished</th><th>USD per 1,000</th></tr>
+    <tr><td>Gemma 4 31B</td><td>76 of 76</td><td>719</td><td>100%</td><td>$0.12</td></tr>
+    <tr><td>DeepSeek V4.1 Flash</td><td>76 of 76</td><td>709</td><td>96.5%</td><td>$0.24</td></tr>
+    <tr><td>NemoChonk Nano</td><td>76 of 76</td><td>499</td><td>99.1%</td><td>$0.26</td></tr>
+    <tr><td>GLM-5.3</td><td>72 of 76</td><td>480</td><td>100%</td><td>$0.67</td></tr>
+    <tr><td>gpt-oss-20b</td><td>67 of 76</td><td>1,071</td><td>100%</td><td>$0.22</td></tr>
+    <tr><td>Llama 3.1 8B</td><td>27 of 76</td><td>507</td><td>100%</td><td>$0.03</td></tr>
   </table>
   <p class="note">A small, simple test. It does not measure overall quality.</p>
 <pre><code>load_dataset("iPwnds/Project-Silkworm", "comparison", split="train")</code></pre>

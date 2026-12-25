@@ -93,7 +93,8 @@ def test_maths_prompts_do_not_contain_their_answer():
 def test_maths_answers_are_checked(monkeypatch):
     prompt = next(p for p, a in tasks.ANSWERS.items() if a == 2433.31)  # 2000 * 1.04 ** 5
     assert tasks.is_correct(prompt, "You end up with **$2,433.31**.")
-    assert tasks.is_correct(prompt, r"$2{,}433.31$")
+    for number in (r"2{,}433.31", r"2,\!433.31", r"2\,433.31", "2\u202f433.31"):
+        assert tasks.is_correct(prompt, f"${number}$"), number
     assert tasks.is_correct(prompt, "You end up with $2,400.") is False
     assert tasks.is_correct("Explain gravity to me.", "42") is None
     _fake_client(monkeypatch, (GOOD, "stop"))
