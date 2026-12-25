@@ -1,4 +1,5 @@
 import json
+import re
 from types import SimpleNamespace
 
 import pandas as pd
@@ -77,6 +78,12 @@ def test_task_prompts_are_unique_and_filled_in():
 def test_buggy_snippets_are_valid_python():
     for snippet in tasks._BUGS.values():
         compile(snippet, "snippet", "exec")
+
+
+def test_discount_answers_do_not_depend_on_rounding_halves():
+    for prompt, answer in tasks._MATHS["discounts and tax"].items():
+        price, discount, tax = map(int, re.findall(r"\d+", prompt)[:3])
+        assert price * (100 - discount) * (100 + tax) % 100 != 50, prompt
 
 
 def test_maths_prompts_do_not_contain_their_answer():
