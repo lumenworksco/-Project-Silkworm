@@ -11,6 +11,11 @@ tags:
   - alignment
   - instruction-following
   - rlhf
+configs:
+  - config_name: default
+    data_files:
+      - split: train
+        path: data/dataset.parquet
 size_categories:
   - 1K<n<10K
 ---
@@ -23,7 +28,9 @@ A continuously growing DPO (Direct Preference Optimization) preference dataset s
 
 Each example contains a prompt paired with two responses of contrasting quality:
 - **chosen**: generated with a thorough, expert-level system prompt — detailed, structured, with examples and reasoning
-- **rejected**: generated with a brief, superficial system prompt — terse, unhelpful, no explanation
+- **rejected**: written badly on purpose, in one of two ways (see `rejected_type`)
+  - `vague`: about as long as the chosen answer, but made of generalities and filler (about 75%)
+  - `terse`: very short, with no explanation (about 25%)
 
 This natural quality contrast makes the dataset well-suited for DPO fine-tuning without requiring human annotation.
 
@@ -34,6 +41,7 @@ This natural quality contrast makes the dataset well-suited for DPO fine-tuning 
 | `prompt` | string | The instruction or question posed to the model |
 | `chosen` | string | The preferred, high-quality response |
 | `rejected` | string | The dispreferred, low-quality response |
+| `rejected_type` | string | How the rejected response is bad: `vague` or `terse` |
 | `topic` | string | The subject area (e.g. "quantum entanglement", "Stoicism") |
 | `timestamp` | string | UTC timestamp when the pair was generated |
 
@@ -50,8 +58,14 @@ Prompts are sampled uniformly across 17 categories:
 
 - **Generator**: `meta-llama/Llama-3.1-8B-Instruct` via HuggingFace Serverless Inference
 - **Chosen system prompt**: expert assistant, thorough and structured
-- **Rejected system prompt**: casual assistant, brief and superficial
-- **Quality filter**: pairs where either response is below 200 (chosen) or 30 (rejected) characters or the responses are identical are discarded
+- **Rejected system prompts**: a vague, padded answer of matching length, or a brief and superficial one
+- **Quality filter**: pairs where either response is below 200 (chosen) or 30 (rejected) characters or the responses are identical are discarded. Newer pairs are also discarded if either response hit its token cap
+
+## Known Issues
+
+- **Length signal in terse pairs.** The chosen answer is always much longer in `terse` pairs. Filter on `rejected_type == "vague"` to avoid it.
+- **Artificial flaws.** Rejected answers are bad on purpose and do not show the subtler mistakes models make naturally.
+- **Not fact-checked.** `chosen` means "answered under the expert prompt", not "verified correct".
 
 ## Intended Use
 
@@ -63,6 +77,14 @@ from datasets import load_dataset
 dataset = load_dataset("iPwnds/Project-Silkworm", split="train")
 ```
 
+## Changes
+
+- **December 2026:** pairs made earlier used a 512-token cap, and about 86% of their chosen responses stopped mid-sentence. Their chosen responses were regenerated for the same prompts, and most got a new `vague` rejected response. The originals are in `archive/superseded.parquet`:
+
+```python
+load_dataset("iPwnds/Project-Silkworm", data_files="archive/superseded.parquet", split="train")
+```
+
 ## License
 
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Outputs come from Llama 3.1, so the [Llama 3.1 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE) terms also apply.
