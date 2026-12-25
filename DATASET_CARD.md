@@ -96,6 +96,7 @@ Word counts and finish rates leave out the maths problems. Costs are from Decemb
 
 - **Length signal in terse pairs.** The chosen answer is always much longer in `terse` pairs. Filter on `rejected_type == "vague"` to avoid it.
 - **Artificial flaws.** Rejected answers are bad on purpose and do not show the subtler mistakes models make naturally. Vague ones also have a recognizable style: in the first 4,127 pairs, 63% contain "multifaceted", against 1% of chosen answers, so a model can partly learn to avoid that wording instead of learning substance.
+- **Teaches style more than correctness.** In a short test, a 0.5B model trained on 120 pairs learned to prefer good over vague answers on unseen topics (37% to 88%), but not to prefer right over wrong maths answers (5% to 7%).
 - **Not fact-checked.** `chosen` means "answered under the expert prompt", not "verified correct".
 
 ## Intended Use

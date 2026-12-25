@@ -481,3 +481,21 @@ def test_audit_export_keeps_only_complete_pairs(isolated, monkeypatch):
     audit.main()
     assert pd.read_parquet(out)["prompt"].tolist() == ["p"]
     assert len(pd.read_parquet(source)) == 2
+
+
+# --- train (needs requirements-train.txt, so CI skips it) ---
+
+def test_training_tests_hide_nothing_in_the_style():
+    train = pytest.importorskip("train", exc_type=ImportError)
+    assert train.change_result("It is 1,453, so 1453. Not 145.", 1453) == "It is 1,553, so 1553. Not 145."
+    prompt = next(p for p, a in tasks.ANSWERS.items() if a == 2433.31)
+    topic = next(t for t in topics.CATALOG if train.is_held_out(t))
+    pairs = pd.DataFrame([{**ROW, "topic": topic, "rejected_type": kind} for kind in ("vague", "terse")])
+    answers = pd.DataFrame([
+        {"prompt": prompt, "model": "a", "response": "You get $2,433.31.", "finished": True, "correct": True},
+        {"prompt": prompt, "model": "b", "response": "You get $9.", "finished": True, "correct": False},
+    ])
+    built = train.build_tests(pairs, answers, 5)
+    assert built["real mistakes"] == [(prompt, "You get $2,433.31.", "You get $9.")]
+    assert built["changed result"] == [(prompt, "You get $2,433.31.", "You get $2,533.31.")]
+    assert len(built["vague"]) == len(built["terse"]) == 1
