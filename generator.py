@@ -1,4 +1,3 @@
-import random
 import threading
 import time
 
@@ -6,7 +5,7 @@ from huggingface_hub import InferenceClient
 
 from config import (
     HF_TOKEN, HF_MODEL, HF_ROUTING,
-    HELPFUL_SYSTEM, TERSE_SYSTEM, VAGUE_SYSTEM, VAGUE_FORMATTED,
+    HELPFUL_SYSTEM, TERSE_SYSTEM, VAGUE_SYSTEM,
     MIN_CHOSEN_LENGTH, MIN_REJECTED_LENGTH,
     MAX_CHOSEN_TOKENS, MAX_REJECTED_TOKENS, REQUEST_TIMEOUT,
 )
@@ -102,10 +101,8 @@ def generate_terse(prompt: str) -> str:
 
 def generate_vague(prompt: str, chosen: str) -> str:
     """Return a hollow answer about as long as the chosen one."""
-    # The model undershoots the word count by about 10%, so ask for a little more.
-    system = VAGUE_SYSTEM.format(words=round(len(chosen.split()) * 1.12))
-    if random.random() < 0.5:
-        system += VAGUE_FORMATTED
+    # The model lands a few percent short of the word count, so ask for a bit more.
+    system = VAGUE_SYSTEM.format(words=round(len(chosen.split()) * 1.05))
     text, truncated = _chat(system, prompt, MAX_CHOSEN_TOKENS)
     if truncated:
         raise PairRejected("rejected truncated")

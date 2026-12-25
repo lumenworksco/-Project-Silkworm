@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 from huggingface_hub import CommitOperationAdd, HfApi
+from huggingface_hub.utils import disable_progress_bars
 
 try:
     import fcntl
@@ -17,6 +18,7 @@ from config import (
     ARCHIVE_PATH, CARD_PATH,
 )
 
+disable_progress_bars()  # they would garble the live dashboard
 api = HfApi(token=HF_TOKEN)
 
 

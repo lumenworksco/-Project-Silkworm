@@ -11,7 +11,7 @@ from rich.table import Table
 from rich.text import Text
 
 import generator
-from config import MAX_SPEND_USD, REQUEST_DELAY, UPLOAD_EVERY, VAGUE_SHARE, config_problems
+from config import HF_MODEL, MAX_SPEND_USD, REQUEST_DELAY, UPLOAD_EVERY, VAGUE_SHARE, config_problems
 from generator import APIError, FatalAPIError, PairRejected, generate_responses
 from topics import all_prompts, sample_prompt
 from uploader import (
@@ -149,6 +149,7 @@ class Pipeline:
             "rejected": rejected,
             "topic": self.topic,
             "rejected_type": style,
+            "model": HF_MODEL,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
         self.seen.add(prompt)

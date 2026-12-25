@@ -84,12 +84,12 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 <main class="wrap">
 <section style="border-top:0;padding-top:0">
   <div class="stats">
-    <div class="stat"><b>3,906</b><span>accepted pairs (at last run)</span></div>
-    <div class="stat"><b>5,901</b><span>generations attempted</span></div>
+    <div class="stat"><b>4,127</b><span>preference pairs</span></div>
+    <div class="stat"><b>75%</b><span>of rejected answers are about as long as the good one</span></div>
     <div class="stat"><b>17</b><span>domains in the topic list</span></div>
-    <div class="stat"><b>83</b><span>uploads to the Hub</span></div>
+    <div class="stat"><b>840</b><span>distinct topics</span></div>
   </div>
-  <p class="note">Snapshot from the pipeline's local stats, covering runs from 2026-06-08 to 2026-12-25. The Hub dataset is the source of truth for current size.</p>
+  <p class="note">Snapshot from 2026-12-25. The Hub dataset is the source of truth for current size.</p>
 </section>
 
 <section id="how">
@@ -97,7 +97,7 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
   <p class="sub">A loop that generates, filters, batches and uploads. No human annotation.</p>
   <ol class="steps">
     <li><b>Sample a prompt.</b> <code>topics.py</code> picks a domain, a topic (about 50 per domain) and one of 30 prompt templates, e.g. “What is {topic} and why does it matter?”</li>
-    <li><b>Generate twice.</b> <code>generator.py</code> calls Llama 3.1 8B Instruct through the HF Inference API: once as a thorough expert (<em>chosen</em>, up to 1,024 tokens), once badly on purpose (<em>rejected</em>). About 75% of rejected answers are vague but as long as the good one; the rest are terse. Retries use exponential backoff.</li>
+    <li><b>Generate twice.</b> <code>generator.py</code> calls Gemma 4 31B through the HF Inference API: once as a thorough expert (<em>chosen</em>, up to 2,048 tokens), once badly on purpose (<em>rejected</em>). About 75% of rejected answers are vague but as long as the good one; the rest are terse. Retries use exponential backoff.</li>
     <li><b>Filter.</b> Pairs are dropped if the chosen answer is under 200 characters, the rejected under 30, either was cut off by its token cap, or both are identical. Prompts already in the dataset are skipped.</li>
     <li><b>Batch and upload.</b> Accepted pairs go to <code>data/pending.jsonl</code>. Every 50 pairs <code>uploader.py</code> merges them into a Parquet file and pushes it to the Hub.</li>
     <li><b>Watch it run.</b> <code>main.py</code> shows a live terminal dashboard; Ctrl+C stops cleanly and uploads the final batch.</li>
@@ -108,24 +108,24 @@ footer{padding:32px 0 56px;color:var(--muted);font-size:14px;border-top:1px soli
 
 <section id="examples">
   <h2>Example pairs</h2>
-  <p class="sub">Real rows from the dataset (chosen answers trimmed for display).</p>
+  <p class="sub">Real rows from the dataset (long answers trimmed for display).</p>
   <div class="tabs" id="tabs" role="group" aria-label="Choose an example"></div>
   <p class="q" id="q"></p>
   <div class="pair">
     <div class="card good"><h3>Chosen · expert prompt</h3><p id="ch"></p></div>
-    <div class="card bad"><h3>Rejected</h3><p id="rj"></p></div>
+    <div class="card bad"><h3 id="rt">Rejected</h3><p id="rj"></p></div>
   </div>
   <p class="note">Chosen answers are fluent but not fact-checked. Some contain errors. See limitations below.</p>
 </section>
 
 <section id="use">
   <h2>Use the dataset</h2>
-  <p class="sub">Columns: <code>prompt</code>, <code>chosen</code>, <code>rejected</code>, <code>topic</code>, <code>rejected_type</code>, <code>timestamp</code>. Works with TRL's <code>DPOTrainer</code>.</p>
+  <p class="sub">Columns: <code>prompt</code>, <code>chosen</code>, <code>rejected</code>, <code>topic</code>, <code>rejected_type</code>, <code>model</code>, <code>timestamp</code>. Works with TRL's <code>DPOTrainer</code>.</p>
 <pre><code>from datasets import load_dataset
 
 ds = load_dataset("iPwnds/Project-Silkworm", split="train")
 print(ds[0]["prompt"])</code></pre>
-  <p class="note">Licence: CC BY 4.0, plus the Llama 3.1 Community License because outputs come from Llama 3.1. Code is MIT.</p>
+  <p class="note">Licence: CC BY 4.0. The archived originals also fall under the Llama 3.1 Community License. Code is MIT.</p>
 </section>
 
 <section id="run">
@@ -139,14 +139,14 @@ cp .env.example .env   # set HF_TOKEN and HF_DATASET_REPO
 python main.py</code></pre>
   <table>
     <tr><th>Variable</th><th>Default</th><th>Purpose</th></tr>
-    <tr><td><code>HF_MODEL</code></td><td><code>meta-llama/Llama-3.1-8B-Instruct</code></td><td>Generation model</td></tr>
+    <tr><td><code>HF_MODEL</code></td><td><code>google/gemma-4-31B-it</code></td><td>Generation model</td></tr>
     <tr><td><code>HF_ROUTING</code></td><td>cheapest</td><td>Provider choice</td></tr>
     <tr><td><code>VAGUE_SHARE</code></td><td>0.75</td><td>Share of length-matched rejected answers</td></tr>
     <tr><td><code>MAX_SPEND_USD</code></td><td>0</td><td>Spending cap per run (0 = none)</td></tr>
     <tr><td><code>UPLOAD_EVERY</code></td><td>50</td><td>Accepted pairs between uploads</td></tr>
     <tr><td><code>MIN_CHOSEN_LENGTH</code></td><td>200</td><td>Min characters, chosen</td></tr>
     <tr><td><code>MIN_REJECTED_LENGTH</code></td><td>30</td><td>Min characters, rejected</td></tr>
-    <tr><td><code>MAX_CHOSEN_TOKENS</code></td><td>1024</td><td>Token cap, chosen</td></tr>
+    <tr><td><code>MAX_CHOSEN_TOKENS</code></td><td>2048</td><td>Token cap, chosen</td></tr>
     <tr><td><code>MAX_REJECTED_TOKENS</code></td><td>256</td><td>Token cap, rejected</td></tr>
     <tr><td><code>REQUEST_DELAY</code></td><td>1.5</td><td>Seconds between API calls</td></tr>
   </table>
@@ -156,7 +156,7 @@ python main.py</code></pre>
   <h2>Limitations</h2>
   <div class="warn"><b>Synthetic and unverified.</b> “Chosen” means “answered under the expert prompt”, not “correct”. Responses can contain factual errors.</div>
   <div class="warn"><b>Artificial flaws.</b> Rejected answers are bad on purpose and do not show the subtler mistakes models make. In terse pairs the chosen answer is always much longer; filter on <code>rejected_type</code> to avoid that.</div>
-  <div class="warn"><b>One small model.</b> Everything comes from a single 8B model and inherits its biases and gaps.</div>
+  <div class="warn"><b>One model.</b> Everything comes from a single model and inherits its biases and gaps.</div>
 </section>
 </main>
 
@@ -165,34 +165,39 @@ python main.py</code></pre>
 <script>
 const EX = [
  {
-  "prompt": "What is Stoicism and why does it matter?",
+  "prompt": "Can you give me a thorough overview of Stoicism?",
   "topic": "Stoicism",
-  "chosen": "Stoicism is an ancient Greek philosophy that originated in the 3rd century BCE and has continued to influence Western thought and culture for centuries. The core principles of Stoicism are centered around the idea of living in accordance with reason, virtue, and nature.\n\n**Key tenets of Stoicism:**\n\n1.  **Virtue**: Stoics believe that the ultimate goal of human life is to live in accordance with virtue, which is achieved through the cultivation of reason, wisdom, and self-control.\n2.  **Reason**: Stoics believe that reason is the highest human faculty, and that it should be used to understand the natural order of the universe and to guide human action.\n3.  **Indifference to external events**: Stoics believe that individuals should be indifferent to external events that are beyond their control, and that they should focus on what they can control.",
-  "rejected": "Stoicism is an ancient philosophy that emphasizes reason, self-control, and indifference to external events. It matters for its practical life advice and stress management."
+  "type": "vague",
+  "chosen": "Stoicism is a school of Hellenistic philosophy founded in Athens by Zeno of Citium in the early 3rd century BC. While often misunderstood in modern English as \"having a stiff upper lip\" or suppressing emotion, classical Stoicism is a comprehensive system of logic, physics, and ethics designed to help individuals lead a virtuous life and achieve inner peace regardless of external circumstances.\n\nHere is a thorough overview of Stoicism, divided into its core pillars, practical applications, and key figures.\n\n---\n\n### 1. The Core Philosophical Pillars\n\nStoicism is built on the premise that **virtue is the sole good** and that the path to happiness (*eudaimonia*) is found in living in …",
+  "rejected": "# An Exhaustive Analysis of the Stoic Framework\n\nThe conceptual architecture of Stoicism represents a significant pillar in the broader landscape of historical intellectual development. To understand Stoicism is to understand a comprehensive system of thought that addresses the human condition through a series of multifaceted lenses. It is a methodology of existence that seeks to align the individual with the broader currents of reality, ensuring that the internal state remains consistent with the external environment in a way that is fundamentally sustainable.\n\n## The Core Foundations of Stoic Thought\n\nWhen examining the fundamental underpinnings of this philosophy, one must first …"
  },
  {
-  "prompt": "What do experts say about the mere exposure effect?",
+  "prompt": "Describe the mere exposure effect and its historical development.",
   "topic": "the mere exposure effect",
-  "chosen": "The mere exposure effect is a phenomenon in psychology that suggests people tend to develop a preference for something simply because they are exposed to it repeatedly. This effect was first identified by psychologist Robert Zajonc in the 1960s and has been extensively studied and confirmed by experts in the field.\n\nAccording to experts, the mere exposure effect is a result of our brains' tendency to associate repeated exposure with familiarity and comfort. When we are repeatedly exposed to something, our brains create a mental shortcut, making it easier to process and respond to it. This can lead to a positive association with the stimulus, even if it's not inherently appealing or meaningful.",
-  "rejected": "They say it's a thing. People like what they're familiar with."
+  "type": "terse",
+  "chosen": "The **Mere Exposure Effect** is a psychological phenomenon where people tend to develop a preference for things merely because they are familiar with them. In essence, the more often a person is exposed to a stimulus—be it a song, a face, a brand, or a word—the more positively they tend to evaluate it, provided the initial exposure was not negative.\n\nThis effect operates on a subconscious level; individuals are often unaware that their growing preference is a result of repeated exposure rather than an inherent quality of the object.\n\n---\n\n### 1. Theoretical Basis: Why Does it Happen?\nPsychologists suggest several reasons why the mere exposure effect occurs:\n\n*   **Perceptual Fluency:** The …",
+  "rejected": "It's when people like things more just because they see them often. Robert Zajonc studied it in the 60s."
  },
  {
   "prompt": "What is often misunderstood about phonology?",
   "topic": "phonology",
-  "chosen": "Phonology, the study of the sound system of language, is a complex and multifaceted field that has been subject to various misconceptions and oversimplifications. Here are some common misunderstandings about phonology:\n\n1. **Phonology is only about the sounds of words**: While it's true that phonology deals with the sounds of language, it's not just about the individual sounds themselves, but also about how they interact with each other, how they pattern, and how they are organized in a language's sound system.\n\nMisconception: \"Phonology is just about the individual sounds of words, like /p/ and /t/.\"\n\nReality: Phonology is concerned with the sound patterns and relationships between sounds, such as the distinction between voiced and voiceless sounds, the distribution of sounds in a language, and the sound changes that occur in a language over time.",
-  "rejected": "People think it's just about sound."
+  "type": "vague",
+  "chosen": "Phonology is frequently conflated with **phonetics**, and because it deals with the \"sounds\" of language, people often assume it is a study of acoustics or anatomy. In reality, phonology is not about the physical properties of sound, but about the **mental grammar** of sound.\n\nHere are the most common misunderstandings about phonology, explained through the lens of linguistic science.\n\n---\n\n### 1. The Confusion Between Phonetics and Phonology\nThe most pervasive misunderstanding is that phonetics and phonology are the same thing. \n\n*   **Phonetics** is the study of the **physical** reality of speech. It asks: *How is this sound produced by the tongue? What is the frequency of this wave? How …",
+  "rejected": "# The Comprehensive Nature of Phonological Perspectives\n\nWhen one delves into the vast and intricate landscape of **phonology**, it becomes immediately apparent that there are numerous layers of complexity that are frequently overlooked. To understand what is often misunderstood, one must first appreciate the sheer scale of the discipline and how it interacts with the broader mechanisms of communication. Many people approach this subject with a preconceived notion of how it functions, but the reality is far more expansive and multifaceted than a cursory glance might suggest.\n\n## The Fundamental Misconceptions of Sound Systems\n\nThe primary area where misunderstanding occurs is in the general …"
  },
  {
-  "prompt": "What are the key debates surrounding growing food at home?",
+  "prompt": "What are the practical implications of growing food at home?",
   "topic": "growing food at home",
-  "chosen": "Growing food at home, also known as home gardening or backyard farming, is a popular trend that has been gaining momentum in recent years. However, with this trend comes various debates surrounding its practice. Here are some of the key debates surrounding growing food at home:\n\n1. **Water Usage and Conservation**:\n\t* Debate: Should home gardeners prioritize water conservation, or is the increased food production worth the potential strain on local water resources?\n\t* Example: A home gardener in California might worry about using more water for their garden, given the state's already strained water resources.\n\t* Reasoning: Water conservation is crucial, especially in areas with limited water supplies. However, home gardening can also promote more efficient water use and encourage the adoption of drought-tolerant crops.",
-  "rejected": "Space, cost, pesticides, sustainability."
+  "type": "vague",
+  "chosen": "Growing food at home—ranging from a few windowsill herbs to a full-scale backyard permaculture garden—has a wide array of practical implications. These can be categorized into economic, nutritional, environmental, and psychological impacts.\n\nHere is a detailed analysis of the practical implications of home food production.\n\n---\n\n### 1. Economic Implications\nThe financial impact of home gardening is often misunderstood; it is rarely a \"money-saver\" in the short term, but can be a strategic investment in the long term.\n\n*   **Initial Capital Outlay:** Starting a garden requires upfront costs for tools, seeds, soil, composting bins, and irrigation. For some, the cost per calorie is …",
+  "rejected": "# The Comprehensive Framework of Domestic Food Cultivation\n\nThe act of cultivating nutritional sustenance within a residential environment is a multifaceted endeavor that carries a wide array of implications. When one considers the broad spectrum of growing food at home, it becomes evident that the practical outcomes are numerous and varied, impacting the general lifestyle of the individual and the overall environment of the household.\n\n## General Operational Considerations\n\nThe implementation of a home-based food system involves several layers of operational dynamics. These dynamics are essential to understanding how the process functions on a day-to-day basis.\n\n1.  **Resource …"
  },
  {
-  "prompt": "What are the practical implications of self-determination theory?",
+  "prompt": "Describe self-determination theory and its historical development.",
   "topic": "self-determination theory",
-  "chosen": "Self-Determination Theory (SDT) is a macro-theoretical framework in psychology developed by Edward L. Deci and Richard M. Ryan. It suggests that people have three innate psychological needs: autonomy, competence, and relatedness. Meeting these needs is essential for human well-being, motivation, and performance. The practical implications of SDT are multifaceted and far-reaching, affecting various domains, including education, work, sports, and healthcare. Here are some of the key practical implications of SDT:\n\n1. **Enhanced Motivation**: When individuals feel autonomous, competent, and related, they are more likely to be motivated to engage in tasks and activities. This is because they feel a sense of ownership, mastery, and connection, which drives their intrinsic motivation.",
-  "rejected": "People do better when autonomy, competence, and connection are met."
+  "type": "vague",
+  "chosen": "**Self-Determination Theory (SDT)** is a comprehensive framework of human motivation and personality that focuses on the degree to which an individual’s behavior is self-motivated and self-determined. Developed primarily by psychologists **Edward Deci and Richard Ryan**, SDT posits that humans have an innate tendency toward growth and development, but this growth requires the satisfaction of specific psychological needs.\n\nUnlike traditional behavioral theories that view motivation as a \"carrot and stick\" (reward and punishment) system, SDT distinguishes between different *types* of motivation based on the reasons why people act.\n\n---\n\n### 1. The Core Pillars of SDT\n\nSDT is built upon two …",
+  "rejected": "# The Comprehensive Framework of Self-Determination Theory\n\n**Self-Determination Theory** represents a multifaceted approach to understanding the internal mechanisms of human behavior. It is a systemic perspective that looks at how individuals interact with their surroundings to achieve a certain state of being. When one examines the overarching nature of this theory, it becomes evident that the core focus is on the drive that pushes a person forward in various contexts of life. This drive is not merely a simple reaction but is instead a complex interplay of various factors that contribute to the overall experience of the individual.\n\n## The Theoretical Underpinnings of Motivation\n\nAt its …"
  }
 ];
 const DOMAINS = ["science","technology","mathematics","history","philosophy","economics","psychology","health","culture","practical","environment","politics","law","linguistics","literature","astronomy","data science"];
@@ -201,7 +206,8 @@ const tabs = document.getElementById("tabs");
 function show(i){
   const e = EX[i];
   document.getElementById("q").textContent = "“" + e.prompt + "”";
-  document.getElementById("ch").textContent = e.chosen + " …";
+  document.getElementById("ch").textContent = e.chosen;
+  document.getElementById("rt").textContent = "Rejected · " + e.type;
   document.getElementById("rj").textContent = e.rejected;
   [...tabs.children].forEach((b,j) => b.setAttribute("aria-pressed", j===i));
 }
